@@ -38,8 +38,8 @@ const music = (() => {
   // the CD version most like the others: official, on CD, earliest
   const pick = l => l.filter(r => r.media?.some(m => m.tracks?.length)).sort((a, b) => (b.media.every(m => /CD/.test(m.format)) - a.media.every(m => /CD/.test(m.format))) || (a.date || "9").localeCompare(b.date || "9"))[0];
   // songs, genres and cover of one album: found by its MusicBrainz id, or by title and artist
+  const flat = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   async function album({ mbid, title, artist }) {
-    const flat = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     let year = "";
     if (!mbid) { const hit = (await search(title + " " + artist, 10)).find(g => flat(g.title) === flat(title) && flat(g.artist) === flat(artist)); if (!hit) return null; mbid = hit.mbid; year = hit.year; }
     const [list, info, cover] = await Promise.all([
@@ -49,5 +49,25 @@ const music = (() => {
     const genres = (info.genres || []).filter(g => g.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map(g => NAMES[g.name] || g.name[0].toUpperCase() + g.name.slice(1).replace("hip hop", "hip-hop"));
     return { mbid, year, ...(cd ? { tracks: cd.media.filter(m => m.tracks?.length).map(m => m.tracks.map(t => [t.title, Math.round((t.length || 0) / 1000)])) } : {}), ...(genres.length ? { genres } : {}), ...(cover ? { cover } : {}) };
   }
-  return { search, album };
+  // the album's id on Spotify, from the links MusicBrainz keeps; "" when there is none
+  async function spotify({ mbid, title, artist }) {
+    // albums the app already knows (previews.js) need no search
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-512", new TextEncoder().encode("cd-shelf|" + flat(artist) + "|" + flat(title))));
+    const kept = PREVIEWS[[...h.slice(0, 12)].map(b => b.toString(16).padStart(2, "0")).join("")];
+    if (kept) return kept.match(/../g).map((x, i) => String.fromCharCode(parseInt(x, 16) ^ h[12 + i])).join("");
+    if (!mbid) {
+      // "Short n' Sweet (Deluxe)" and "Eternal Sunshine Deluxe: ..." are filed under the plain title
+      const plain = title.replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\b(super |special |expanded )?(deluxe|remastered)\b.*$/i, " ").trim() || title;
+      const near = l => { const mine = l.filter(g => flat(g.artist).includes(flat(artist)) || flat(artist).includes(flat(g.artist))); return mine.find(g => flat(g.title) === flat(title)) || mine.find(g => flat(g.title) === flat(plain)) || mine.find(g => { const a = flat(g.title), b = flat(plain); return Math.min(a.length, b.length) > 3 && (a.includes(b) || b.includes(a)); }) || mine.find(g => words(plain.toLowerCase()).every(w => flat(g.title).includes(flat(w)))); };
+      let hit = near(await search(title + " " + artist, 15)); if (!hit && plain !== title) hit = near(await search(plain + " " + artist, 15));
+      if (!hit) return ""; mbid = hit.mbid;
+    }
+    const tally = new Map(), list = await ask(`release?release-group=${mbid}&inc=url-rels&limit=100`);
+    for (const r of list.releases || []) for (const x of r.relations || []) {
+      const id = x.url?.resource?.match(/open\.spotify\.com\/album\/(\w{22})/)?.[1];
+      if (id) tally.set(id, (tally.get(id) || 0) + 1 + (flat(r.title) === flat(title) ? 100 : 0));
+    }
+    return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+  }
+  return { search, album, spotify };
 })();

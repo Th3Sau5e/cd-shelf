@@ -129,7 +129,8 @@ function open(html, fit) {
   $("#sheet").className = fit ? "fit" : ""; $("#sheet").removeAttribute("style"); $("#sheet").innerHTML = html;
   $("#shade").hidden = false; $("#main").inert = true; $("#sheet").querySelector("[data-close]").onclick = close;
 }
-function close() { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; (opener?.isConnected ? opener : $("#add")).focus(); }
+function close() { $("#player")?.remove();   // stops the music
+  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; (opener?.isConnected ? opener : $("#add")).focus(); }
 const bar = t => `<div class="bar"><h2 id="sh">${t}</h2><button class="link" data-close>Close</button></div>`;
 const seg = s => `<div class="seg" role="group" aria-label="Which list"><button type="button" data-st="own" aria-pressed="${s === "own"}">I own it</button><button type="button" data-st="want" aria-pressed="${s === "want"}">I want it</button></div>`;
 function bindSeg(after) {
@@ -291,16 +292,41 @@ async function closeCase(cd) {
   } else close();
   leaving = false;
 }
+// ---------- song previews ----------
+// Spotify's own player, shown as Spotify provides it. It is loaded only when asked for, and nothing is kept but the album's id.
+const heard = new Map();
+function previews(cd) {
+  const box = $("#hear"), ask = `<form><input id="link" type="url" inputmode="url" placeholder="Spotify album link" aria-label="Spotify album link"><button class="pill">Use</button></form>`;
+  const keep = id => { heard.set(cd.id, id); cd.spotify = id; if (!cd.sample) store.put(cd).catch(() => {}); };
+  const say = t => { let n = box.querySelector("[role=status]"); if (!n) box.insertAdjacentHTML("beforeend", `<p class="note" role="status"></p>`), n = box.querySelector("[role=status]"); n.textContent = t; };
+  const paste = () => box.querySelector("form").onsubmit = e => { e.preventDefault(); const id = $("#link").value.match(/open\.spotify\.com\/(?:intl-[\w-]+\/)?album\/(\w{22})/)?.[1]; if (!id) return say("That is not a Spotify album link. In Spotify, open the album, tap Share, then Copy link."); keep(id); show(id); };
+  const show = id => {
+    if (!/^\w{22}$/.test(id)) return;
+    box.innerHTML = `<iframe id="player" title="Spotify player: ${esc(cd.title)}" src="https://open.spotify.com/embed/album/${id}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe><p class="note">Tap a song in the player to hear it. The player belongs to Spotify, which may use cookies: see its <a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noopener">privacy policy</a>. This app collects nothing about you.</p><details><summary>Wrong album?</summary>${ask}</details>`;
+    paste();
+  };
+  $("#play").onclick = async () => {
+    const b = $("#play"), known = cd.spotify || heard.get(cd.id); if (/^\w{22}$/.test(known)) return show(known);
+    if (!navigator.onLine) return say("Previews need the internet.");
+    b.disabled = true; b.textContent = "Finding the album…";
+    try {
+      const id = await music.spotify(cd); if (!b.isConnected) return;
+      if (id) { keep(id); return show(id); }
+      box.innerHTML = ask; paste(); say("This album was not found on its own. Paste its Spotify link to hear it.");
+    } catch { if (b.isConnected) { b.disabled = false; b.textContent = "Play song previews"; say("The previews could not be found just now. Check your connection and try again."); } }
+  };
+}
 function detail(cd) {
   sheet = { kind: "cd" }; const own = cd.status === "own";
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
     : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3><label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
-  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${main}${songs(cd)}${manage}</div>`);
+  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${main}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   $("#sheet [data-close]").onclick = sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd);
   const go = async (next, text) => { close(); try { await put(next); toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const { id, title, artist, year, genre } = cd, c = { id, title, artist, year, genre }; go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
+  previews(cd);
   if (cd.sample) return;
   $("#move").onclick = () => go({ ...cd, status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection");
   $("#gone").onclick = async () => { close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(cd).catch(() => {})); } catch {} };
