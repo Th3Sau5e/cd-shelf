@@ -35,8 +35,10 @@ function art(cd) {
 let CATALOG = [], SUGGEST = [];   // both come from a backup file
 let items = [], ready = false, sheet = null, tab = "own", toastTimer;
 async function put(cd) {
-  const old = items; items = [...items.filter(x => x.id !== cd.id), cd]; draw();
-  try { await store.put(cd); } catch (e) { items = old; draw(); toast("That did not save. Please try again."); throw e; }
+  const old = items, was = items.find(x => x.id === cd.id)?.status;
+  if (cd.status !== "no" && was !== cd.status) arrived.set(cd.id, was === "want" && cd.status === "own");
+  items = [...items.filter(x => x.id !== cd.id), cd]; draw();
+  try { await store.put(cd); } catch (e) { items = old; arrived.delete(cd.id); draw(); toast("That did not save. Please try again."); throw e; }
 }
 async function drop(cd) {
   const old = items; items = items.filter(x => x.id !== cd.id); draw();
@@ -110,6 +112,52 @@ function swiping(area, page, beside, go) {
 }
 const slideIn = (el, side) => { if (side && !still()) el.animate([{ transform: `translateX(${side * 70}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }); };
 
+// ---------- little animations ----------
+const arrived = new Map();   // CDs just put on a list, waiting to drop into their spot; true for one that was on the wishlist
+let landing;
+// plays once the shelf can be seen, so after the sheet is closed or the right tab is opened
+function land() {
+  clearTimeout(landing); if (!arrived.size) return;
+  landing = setTimeout(() => {
+    if (!$("#shade").hidden || tab === "for") return;
+    for (const id of arrived.keys()) if (!items.some(x => x.id === id)) arrived.delete(id);
+    const now = shown.map((c, i) => [c, i]).filter(([c]) => arrived.has(c.id)); if (!now.length) return;
+    now.forEach(([c, i], n) => {
+      const got = arrived.get(c.id), el = $(`.cd[data-i="${i}"]`); arrived.delete(c.id); if (still() || n > 5) return;
+      if (!n) el.scrollIntoView({ block: "nearest" });
+      const delay = n * 110, flash = document.createElement("span"); flash.className = "flash"; el.append(flash); el.classList.add("landing");
+      el.animate([
+        { transform: "translateY(-170px) rotate(-9deg) scale(1.3)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.6)" }, { opacity: 1, offset: .2 },
+        { transform: "none", opacity: 1, offset: .55, easing: "ease-out" }, { transform: "translateY(3px) scale(1.07,.93)", offset: .66 }, { transform: "translateY(-5px) scale(.98,1.02)", offset: .82 }, { transform: "none" }], { duration: 620, delay, fill: "backwards" });
+      flash.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1)", offset: .25 }, { opacity: 0, transform: "scale(1.5)" }], { duration: 460, delay: delay + 330, fill: "both" }).finished.then(() => { flash.remove(); el.classList.remove("landing"); }).catch(() => {});
+      if (got) setTimeout(() => { if (el.isConnected) stars(el); }, delay + 360);
+    });
+  }, 90);
+}
+// a burst of stars for a CD you wanted and now have
+function stars(el) {
+  const r = el.querySelector(".art").getBoundingClientRect(), box = document.createElement("div"), at = $("#app").getBoundingClientRect(); box.className = "stars"; box.setAttribute("aria-hidden", "true");
+  box.style.left = r.left - at.left + r.width / 2 + "px"; box.style.top = r.top - at.top + r.height / 2 + "px";
+  const colors = simple() ? ["var(--hot)", "var(--dim)", "var(--line)"] : ["var(--hot)", "#fff", "#ffe14d", "#7fe7ff", "#c9a2ff"], N = 30; let last;
+  for (let i = 0; i < N; i++) {
+    const s = document.createElement("i"), a = (i + Math.random() * .8) / N * Math.PI * 2, far = 90 + Math.random() * 150, size = 12 + Math.random() * 24, x = Math.cos(a) * far, y = Math.sin(a) * far, spin = Math.random() * 360 - 180;
+    s.style.cssText = `width:${size}px;height:${size}px;margin:${-size / 2}px;background:${colors[i % colors.length]}`; box.append(s);
+    last = s.animate([{ transform: "scale(0)", opacity: 1, easing: "cubic-bezier(.1,.8,.3,1)" }, { transform: `translate(${x}px,${y}px) rotate(${spin}deg) scale(1)`, opacity: 1, offset: .5, easing: "ease-in" }, { transform: `translate(${x * 1.1}px,${y * 1.1 + 70}px) rotate(${spin * 1.6}deg) scale(0)`, opacity: 0 }], { duration: 1150, delay: Math.random() * 120, fill: "both" });
+  }
+  $("#app").append(box); setTimeout(() => box.remove(), 1400);
+}
+// buttons press in under the finger, bounce back, and the glossy ones catch the light; the tap itself is never delayed
+{
+  let down = null; const SOFT = ".big,.alt,.pill,.plus,.link,.no,nav button,.seg button,.jump button,.looks button,#toast button";
+  const up = tapped => {
+    if (!down) return; const b = down; down = null; b.classList.remove("press"); if (still() || !b.isConnected) return;
+    b.animate(tapped ? [{ transform: "scale(.92)" }, { transform: "scale(1.06,1.03)", offset: .4 }, { transform: "scale(.985)", offset: .7 }, { transform: "none" }] : [{ transform: "scale(.92)" }, { transform: "none" }], { duration: tapped ? 380 : 140, easing: "ease-out" });
+    if (tapped && !simple() && b.matches(".big,.alt,.pill,.plus,nav button,.seg button,.jump button")) b.animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 480, easing: "ease-out", pseudoElement: "::after" });
+  };
+  document.addEventListener("pointerdown", e => { up(false); const b = e.target.closest?.(SOFT); if (b && !b.disabled) { down = b; b.classList.add("press"); } });
+  document.addEventListener("pointerup", () => up(true)); document.addEventListener("pointercancel", () => up(false));
+}
+
 // ---------- main screen ----------
 let shown = [];
 function draw() {
@@ -131,6 +179,7 @@ function draw() {
     : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs");
   $("#grid").innerHTML = shown.map((c, i) => `<button class="cd" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i></button>`).join("");
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
+  land();
 }
 // ---------- suggestions ----------
 let picked = [], kind = "gap";   // the tab that is open: "gap" for artists you own, "new" for new artists
@@ -170,7 +219,7 @@ const entry = ({ id, title, artist, year, genre, mbid, tracks, genres, cover }) 
 let touching = false, spinUntil = 0, lastly;
 // the circle never turns for longer than this, however slow the music sites are
 async function settle() { while (!$("#shade").hidden || touching) await wait(200); if (onPicks()) { draw(); covers(); } }
-const PULL = 64, OPEN = 52;   // how far to pull, and how tall the space for the circle stays while it turns
+const PULL = 64, OPEN = 58;   // how far to pull, and how tall the space for the circle stays while it turns
 const turning = () => finder.waiting(kind) || Date.now() < spinUntil;
 function spin() {
   const p = $("#pull"), on = turning(); if (touching) return;
@@ -218,7 +267,7 @@ function open(html, fit) {
   $("#shade").hidden = false; $("#main").inert = true; $("#sheet").querySelector("[data-close]").onclick = close;
 }
 function close() { $("#player")?.remove();   // stops the music
-  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; (opener?.isConnected ? opener : $("#add")).focus(); }
+  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; land(); (opener?.isConnected ? opener : $("#add")).focus(); }
 const bar = t => `<div class="bar"><h2 id="sh">${t}</h2><button class="link" data-close>Close</button></div>`;
 const seg = s => `<div class="seg" role="group" aria-label="Which list"><button type="button" data-st="own" aria-pressed="${s === "own"}">I own it</button><button type="button" data-st="want" aria-pressed="${s === "want"}">I want it</button></div>`;
 function bindSeg(after) {
@@ -427,7 +476,7 @@ function detail(cd, chosen) {
     }).catch(() => { if (note.isConnected) note.textContent = "No song list was found for this album."; });
   }
   if (cd.sample) return;
-  $("#move").onclick = () => go({ ...cd, status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection");
+  $("#move").onclick = () => { if (!own) { $("#find").value = ""; openTab("own"); } go({ ...cd, status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
   $("#gone").onclick = async () => { close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(cd).catch(() => {})); } catch {} };
   const swap = (input, use, text) => $(input).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { go({ ...cd, ...use(await photo(f)) }, text); } catch (x) { toast(x.friendly || "That photo did not save. Please try again."); } };
   const look = $("#lookup"); if (look) look.onclick = async () => {

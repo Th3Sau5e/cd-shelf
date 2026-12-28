@@ -82,8 +82,17 @@ textarea{font-family:inherit;font-size:16px;line-height:1.4;color:var(--ink);bor
 .typed{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}.typed .pill{min-height:44px}.row.hit{grid-template-columns:112px 1fr}
 #kinds{margin-top:12px}#kinds[hidden]{display:none}#kinds button{min-height:44px}
 #pull{height:0;overflow:hidden;display:grid;place-items:center;transition:height .25s ease}#pull.held{transition:none}
-#pull i{width:30px;height:30px;border-radius:50%;background:conic-gradient(#0000 calc((1 - var(--far,0))*100%),var(--hot));-webkit-mask:radial-gradient(circle,#0000 10px,#000 11px);mask:radial-gradient(circle,#0000 10px,#000 11px);transform:rotate(calc(var(--far,0)*270deg))}
-#pull.ready i{background:var(--hot)}#pull.on i{background:conic-gradient(#0000 8%,var(--hot));animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(630deg)}}
+/* a small rainbow disc: it turns with the pull, and spins while albums are looked up */
+#pull i{position:relative;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle,#0000 0 19%,#fff9 20% 24%,#0000 25%),linear-gradient(115deg,#fff0 38%,#fffb 50%,#fff0 62%),radial-gradient(circle closest-side,#0000 90%,#0007 96%),conic-gradient(#ff5fae,#ffd04a,#5fe3a0,#4fc3ff,#a77bff,#ff5fae,#ffd04a,#5fe3a0,#4fc3ff,#a77bff,#ff5fae);-webkit-mask:radial-gradient(circle,#0000 0 3.5px,#000 4px);mask:radial-gradient(circle,#0000 0 3.5px,#000 4px);opacity:calc(.35 + var(--far,0)*.65);transform:rotate(calc(var(--far,0)*300deg)) scale(calc(.55 + var(--far,0)*.45))}
+[data-style=simple] #pull i{background:radial-gradient(circle,#0000 0 19%,var(--bg) 20% 24%,#0000 25%),conic-gradient(var(--dim),var(--soft),var(--dim),var(--soft),var(--dim))}
+#pull.ready i{filter:brightness(1.12) saturate(1.3)}#pull.on i{animation:turn .8s linear infinite}@keyframes turn{from{transform:rotate(300deg)}to{transform:rotate(660deg)}}
+.press{transform:scale(.92);transition:transform .07s ease-out}
+.big,.alt,.pill,.plus,nav button,.seg button,.jump button{position:relative;overflow:hidden}
+:is(.big,.alt,.pill,.plus,nav button,.seg button,.jump button)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,#fff0 30%,#ffffffa6 50%,#fff0 70%);transform:translateX(-110%)}
+.cd.landing{z-index:3}.cd.landing .art{box-shadow:-5px 0 0 #2a2a30,0 0 0 1px #0004,0 10px 18px #0006}
+.flash{position:absolute;left:0;top:0;width:100%;aspect-ratio:1;pointer-events:none;border-radius:50%;background:radial-gradient(circle,#fff 0 12%,#ffffffb0 30%,#fff0 68%);opacity:0}
+[data-style=simple] .flash{background:radial-gradient(circle,#fff 0 8%,#ffffff80 28%,#fff0 62%)}
+.stars{position:absolute;z-index:5;width:0;height:0;pointer-events:none}.stars i{position:absolute;-webkit-mask:var(--star) center/contain no-repeat;mask:var(--star) center/contain no-repeat;filter:drop-shadow(0 1px 1px #0006)}
 .unseen:not(:focus-visible){position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #picks .from{font-size:13px;color:var(--dim);margin:14px 0 0}
 #picks h2{margin:14px 0 12px}
