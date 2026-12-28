@@ -30,9 +30,10 @@ const music = (() => {
     // plain albums before compilations, live albums and the like
     return (found["release-groups"] || []).sort((a, b) => !!a["secondary-types"]?.length - !!b["secondary-types"]?.length).map(group);
   }
+  const toText = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
   const picture = async url => {
     const r = await fetch(url); if (!r.ok) return "";
-    const blob = await r.blob(); return new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
+    return toText(await r.blob());
   };
   const NAMES = { "contemporary r&b": "R&B", "r&b": "R&B", "hip hop": "Hip-hop", "trip hop": "Trip-hop", "k-pop": "K-pop", "edm": "EDM", "uk garage": "UK garage", "synthpop": "Synth-pop" };
   // the CD version most like the others: official, on CD, earliest
@@ -46,7 +47,7 @@ const music = (() => {
       ask(`release?release-group=${mbid}&inc=recordings+media&status=official&limit=25`), ask(`release-group/${mbid}?inc=genres`).catch(() => ({})),
       picture(CAA + mbid + "/front-500").catch(() => "")]);
     const cd = pick(list.releases || []);
-    const genres = (info.genres || []).filter(g => g.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map(g => NAMES[g.name] || g.name[0].toUpperCase() + g.name.slice(1).replace("hip hop", "hip-hop"));
+    const genres = (info.genres || []).filter(g => g.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map(nice);
     return { mbid, year, ...(cd ? { tracks: cd.media.filter(m => m.tracks?.length).map(m => m.tracks.map(t => [t.title, Math.round((t.length || 0) / 1000)])) } : {}), ...(genres.length ? { genres } : {}), ...(cover ? { cover } : {}) };
   }
   // the album's id on Spotify, from the links MusicBrainz keeps; "" when there is none
@@ -69,5 +70,20 @@ const music = (() => {
     }
     return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
   }
-  return { search, album, spotify };
+  const nice = g => NAMES[g.name] || g.name[0].toUpperCase() + g.name.slice(1).replace("hip hop", "hip-hop").replace(/\br&b/i, "R&B");
+  // the MusicBrainz id of an artist; "" when there is no good match
+  async function artist(name, wanted) {
+    const l = (await ask("artist?limit=5&query=" + encodeURIComponent(`artist:"${name.replace(/["\\]/g, " ")}"`), wanted)).artists || [];
+    return (l.find(a => flat(a.name) === flat(name)) || l.find(a => a.score >= 95))?.id || "";
+  }
+  // an artist's own albums, best known first, going by how many people rated them and gave them genres
+  async function albumsBy(id, wanted) {
+    const l = (await ask(`release-group?artist=${id}&type=album|ep&limit=100&inc=ratings+genres+artist-credits`, wanted))["release-groups"] || [], year = new Date().getFullYear();
+    return l.filter(g => !g["secondary-types"]?.length && g["artist-credit"]?.[0]?.artist?.id === id && !/christmas|holiday/i.test(g.title) && !g.genres?.some(x => /christmas/.test(x.name)))
+      .map(g => ({ ...group(g), ep: g["primary-type"] !== "Album", score: 2 * (g.rating?.["votes-count"] || 0) + (g.genres || []).reduce((t, x) => t + Math.max(0, x.count), 0), genres: (g.genres || []).filter(x => x.count > 0).sort((a, b) => b.count - a.count).slice(0, 2).map(nice) }))
+      .filter(g => g.year && g.year <= year && g.score >= (g.ep ? 6 : 3)).sort((a, b) => b.score - a.score).slice(0, 12).map(({ ep, thumb, ...g }) => ({ ...g, genre: g.genres[0] || "" }));
+  }
+  // a small cover: "" when there is none
+  const thumb = id => CAA + id + "/front-250", small = async id => { const r = await fetch(thumb(id)); return r.ok ? toText(await r.blob()) : ""; };
+  return { search, album, spotify, artist, albumsBy, small, thumb, flat };
 })();

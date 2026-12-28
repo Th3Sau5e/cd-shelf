@@ -1,5 +1,5 @@
-// Keeps everything in a database on this phone (IndexedDB). Nothing is sent anywhere.
-// "cds" holds the collection; "extras" holds what came with a backup file: known albums with their pictures, and suggestions.
+// Keeps everything in a database on this phone (IndexedDB). The collection is never sent anywhere.
+// "cds" holds the collection; "extras" holds what came with a backup file (known albums with their pictures, and suggestions) and what finder.js has found.
 const store = (() => {
   const opened = new Promise((ok, no) => {
     const r = indexedDB.open("cd-shelf", 1);
@@ -18,7 +18,7 @@ const store = (() => {
   const list = () => run("readonly", c => c.getAll());
   const extra = k => run("readonly", (c, x) => x.get(k)).then(v => v || []);
   return {
-    list, extra, put: cd => run("readwrite", c => c.put(cd)), remove: id => run("readwrite", c => c.delete(id)),
+    list, extra, save: (k, v) => run("readwrite", (c, x) => x.put(v, k)), put: cd => run("readwrite", c => c.put(cd)), remove: id => run("readwrite", c => c.delete(id)),
     backup: async () => JSON.stringify({ app: "cd-shelf", version: 1, saved: new Date().toISOString(), look: look(), own: mine, cds: await list(), albums: await extra("albums"), suggestions: await extra("suggestions") }),
     // puts back everything in the file; CDs that are not in the file are left alone
     restore: async text => {

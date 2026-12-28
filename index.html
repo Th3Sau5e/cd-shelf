@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>CD Shelf</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' blob: data: https://coverartarchive.org https://archive.org https://*.archive.org; frame-src https://open.spotify.com; connect-src 'self' https://musicbrainz.org https://coverartarchive.org https://archive.org https://*.archive.org; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' blob: data: https://coverartarchive.org https://archive.org https://*.archive.org; frame-src https://open.spotify.com; connect-src 'self' https://labs.api.listenbrainz.org https://musicbrainz.org https://coverartarchive.org https://archive.org https://*.archive.org; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
@@ -52,7 +52,8 @@ input::placeholder{color:var(--dim);opacity:1}
 .art>*{display:block;width:100%;height:100%;object-fit:cover}
 .cd b,.cd i{display:block;font-size:13px;line-height:1.3;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cd b{margin-top:6px;font-weight:600}.cd i{color:var(--dim)}
-#picks h2{margin:14px 0 12px}#picks h2:first-child{margin-top:0}
+#again,#more{margin-bottom:14px}#picks .from{font-size:13px;color:var(--dim);margin:14px 0 0}
+#picks h2{margin:14px 0 12px}
 .pick{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start;margin-bottom:22px}
 .pick b,.pick span,.pick p{display:block;margin:0}.pick .by{font-size:14px;color:var(--dim)}.pick p{font-size:15px;margin:6px 0 8px}
 .pick .acts{display:flex;gap:8px}.pick .acts button{white-space:nowrap}.pick .no{color:var(--dim);font-weight:600;padding:0 8px}.see{width:100%}
@@ -149,5 +150,6 @@ input[type=file]{padding:9px 12px;font-size:14px}
 <script src="store.js"></script>
 <script src="previews.js"></script>
 <script src="music.js"></script>
+<script src="finder.js"></script>
 <script src="app.js"></script>
 </body></html>

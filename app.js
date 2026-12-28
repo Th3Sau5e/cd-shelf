@@ -48,7 +48,7 @@ const picture = d => { if (!d) return d; if (!blobs.has(d)) { const [head, body]
 async function connect() {
   try {
     const [cds, albums, sug] = await Promise.all([store.list(), store.extra("albums"), store.extra("suggestions")]);
-    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; ready = true; draw();
+    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; await finder.load(sug); ready = true; draw();
   } catch { $("#note").textContent = "Your CDs could not be opened. Close the app and open it again."; $("#note").hidden = false; }
 }
 // ---------- backup ----------
@@ -110,23 +110,42 @@ const names = l => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " and
 function drawPicks() {
   const own = kept().filter(x => x.status === "own"), no = items.filter(x => x.status === "no");
   const mineBy = a => own.filter(x => norm(x.artist) === norm(a));
-  picked = SUGGEST.filter(s => !items.some(x => same(x, s))).map(s => ({ ...s, gap: s.from.includes(s.artist) || mineBy(s.artist).length > 0, has: s.from.flatMap(mineBy) }))
-    .filter(s => s.has.length).sort((a, b) => b.has.length - a.has.length);
+  picked = finder.page(items).map(s => ({ ...s, gap: s.from.includes(s.artist) || mineBy(s.artist).length > 0, has: s.from.flatMap(mineBy) }));
   const row = s => { const by = [...new Set(s.has.map(x => x.artist))], i = picked.indexOf(s);
     const own = by.length > 1 ? `CDs by ${names(by)}` : `${s.has.length} ${by[0]} CD${s.has.length > 1 ? "s" : ""}`;
-    return `<div class="pick"><button class="see" data-see="${i}" aria-label="Songs on ${esc(s.title)}">${art(s)}</button><div><b>${esc(s.title)}</b><span class="by">${esc(s.artist)}, ${esc(s.year)}</span><p>You own ${esc(own)}. ${esc(s.why)}</p><div class="acts"><button class="pill" data-want="${i}" aria-label="I want it: add ${esc(s.title)} to wishlist">I want it</button><button class="no" data-no="${i}" aria-label="Not for me: ${esc(s.title)}">Not for me</button></div></div></div>`; };
+    return `<div class="pick"><button class="see" data-see="${i}" aria-label="Songs on ${esc(s.title)}">${art(s)}</button><div><b>${esc(s.title)}</b><span class="by">${esc(s.artist)}, ${esc(s.year)}</span><p>${s.near ? "" : `You own ${esc(own)}. `}${esc(s.why)}</p><div class="acts"><button class="pill" data-want="${i}" aria-label="I want it: add ${esc(s.title)} to wishlist">I want it</button><button class="no" data-no="${i}" aria-label="Not for me: ${esc(s.title)}">Not for me</button></div></div></div>`; };
   const part = (title, l) => l.length ? `<h2>${title}</h2>` + l.map(row).join("") : "";
-  $("#picks").innerHTML = part("Missing from artists you own", picked.filter(s => s.gap)) + part("New artists to try", picked.filter(s => !s.gap)) + (no.length ? `<button class="alt" id="back">Bring back ${no.length} you turned down</button>` : "");
+  const state = finder.state(), different = id => `<button class="alt" id="${id}">Show me different albums</button>`;
+  $("#picks").innerHTML = (picked.length ? different("again") : "") + (finder.waiting() ? `<p class="note" role="status">Finding more albums for you. They will take the place of these…</p>` : state === "trouble" ? `<p class="note" role="status">New albums could not be found just now. Check your connection and try again.</p>` : "") + part("Missing from artists you own", picked.filter(s => s.gap)) + part("New artists to try", picked.filter(s => !s.gap)) + (picked.length > 3 ? different("more") : "") + (no.length ? `<button class="alt" id="back">Bring back ${no.length} you turned down</button>` : "") + (own.length ? `<p class="from">To find these, the app sends the names of artists you own to MusicBrainz and ListenBrainz, two free music sites. Your CD list stays on this phone.</p>` : "");
   const n = $("#note"); n.hidden = picked.length > 0;
-  n.textContent = !SUGGEST.length ? "No suggestions yet. They come with your backup file." : own.length ? "You have been through every suggestion for now." : "Add a few CDs you own and suggestions will appear here.";
+  n.textContent = own.length ? (state === "busy" ? "Finding albums for you…" : "No suggestions right now. Check your connection, then open this page again.") : "Add a few CDs you own and suggestions will appear here.";
 }
+const onPicks = () => tab === "for" && !document.hidden;
+let coming = new Set();
+// looks for more albums while For you is open, and gets the covers of the ones on it
+function findMore() { finder.search(onPicks, async () => { while (!$("#shade").hidden) await wait(400); if (onPicks()) { draw(); covers(); } }); }
+function covers() {
+  for (const s of picked) if (s.mbid && s.cover === undefined && !coming.has(s.key)) {
+    coming.add(s.key);
+    music.small(s.mbid).then(c => { finder.keep(s, c); const i = picked.findIndex(x => x.key === s.key); if (i < 0) return; picked[i].cover = c; if (tab === "for" && c) { const el = $(`[data-see="${i}"]`); if (el && $("#shade").hidden) el.innerHTML = art(picked[i]); } }).catch(() => { const i = picked.findIndex(x => x.key === s.key), el = $(`[data-see="${i}"]`); if (el && tab === "for" && $("#shade").hidden) el.innerHTML = `<span class="art"><img src="${esc(music.thumb(s.mbid))}" alt=""></span>`; }).finally(() => coming.delete(s.key));
+  }
+}
+// an album found online gets its songs, genres and big cover once it is on a list
+async function complete(id) {
+  const cd = items.find(x => x.id === id); if (!cd?.mbid || cd.tracks || cd.status === "no") return;
+  try { const { year, ...more } = await music.album(cd) || {}, now = items.find(x => x.id === id); if (now && now.status !== "no") await put({ ...now, ...more }); } catch {}
+}
+// what is kept of a suggestion when it goes on a list
+const entry = ({ id, title, artist, year, genre, mbid, tracks, genres, cover }) => ({ id, title, artist, year, genre, ...(mbid ? { mbid } : {}), ...(tracks ? { tracks } : {}), ...(genres?.length ? { genres } : {}), ...(cover ? { cover } : {}) });
 $("#picks").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "again" || b.id === "more") { finder.refresh(); $("#scroll").scrollTop = 0; findMore(); draw(); covers(); return; }
   if (b.id === "back") { for (const x of items.filter(x => x.status === "no")) try { await drop(x); } catch { return; } return; }
-  if (b.dataset.see) { const { from, why, gap, has, ...s } = picked[b.dataset.see]; return detail({ ...s, id: CATALOG.find(c => same(c, s))?.id || "sug-" + norm(s.artist + s.title), sample: true }); }
+  if (b.dataset.see) { const { from, why, gap, has, key, weight, score, near, ...s } = picked[b.dataset.see]; return detail({ ...s, id: CATALOG.find(c => same(c, s))?.id || "sug-" + norm(s.artist + s.title), sample: true }); }
   const yes = "want" in b.dataset, s = picked[b.dataset.want ?? b.dataset.no];
-  const cd = { id: CATALOG.find(c => same(c, s))?.id || "sug-" + norm(s.artist + s.title), title: s.title, artist: s.artist, year: s.year, genre: s.genre, status: yes ? "want" : "no", added: Date.now() };
-  try { await put(cd); toast(yes ? `${s.title} is on your wishlist` : `${s.title} won't be suggested`, () => drop(cd).catch(() => {})); } catch {}
+  const cd = { ...entry({ ...s, id: CATALOG.find(c => same(c, s))?.id || "sug-" + norm(s.artist + s.title) }), status: yes ? "want" : "no", added: Date.now() }, before = finder.snapshot();
+  if (!yes) delete cd.cover;
+  try { await put(cd); toast(yes ? `${s.title} is on your wishlist` : `${s.title} won't be suggested`, () => drop(cd).then(() => { finder.putBack(before); draw(); }).catch(() => {})); covers(); findMore(); if (yes) complete(cd.id); } catch {}
 };
 function toast(text, undo) {
   const t = $("#toast"); t.firstElementChild.textContent = text; t.lastElementChild.hidden = !undo;
@@ -337,9 +356,16 @@ function detail(cd) {
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${main}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   $("#sheet [data-close]").onclick = sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd);
-  const go = async (next, text) => { close(); try { await put(next); toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
-  $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const { id, title, artist, year, genre } = cd, c = { id, title, artist, year, genre }; go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
+  const go = async (next, text) => { close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
+  $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
   previews(cd);
+  if (cd.sample && cd.mbid && $("#nosongs")) {
+    const note = $("#nosongs"); note.textContent = "Looking up the songs…";
+    music.album(cd).then(found => {
+      if (!found?.tracks) throw 0; cd.tracks = found.tracks; if (found.genres) cd.genres = found.genres; if (found.cover) cd.cover = found.cover;
+      if (!note.isConnected) return; note.previousElementSibling.remove(); note.insertAdjacentHTML("afterend", songs(cd)); note.remove();
+    }).catch(() => { if (note.isConnected) note.textContent = "No song list was found for this album."; });
+  }
   if (cd.sample) return;
   $("#move").onclick = () => go({ ...cd, status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection");
   $("#gone").onclick = async () => { close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(cd).catch(() => {})); } catch {} };
@@ -361,13 +387,14 @@ function detail(cd) {
 $("#add").onclick = () => addSheet();
 $("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
 $("#find").oninput = draw; $("#sort").onchange = draw;
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; $("#scroll").scrollTop = 0; draw(); });
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); } });
+document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
 const leave = () => (sheet?.leave || close)();
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#shade").hidden) leave(); });
 
 $("#gear").onclick = settingsSheet;
-document.addEventListener("error", e => { if (e.target.closest?.("#web")) e.target.remove(); }, true);   // no cover online: leave the plain square
+document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.closest?.("#web")) e.target.remove(); }, true);   // no cover online: leave the plain square
 draw(); connect();
 
 // ---------- opening offline, and updates ----------
