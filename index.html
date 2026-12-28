@@ -52,7 +52,12 @@ input::placeholder{color:var(--dim);opacity:1}
 .art>*{display:block;width:100%;height:100%;object-fit:cover}
 .cd b,.cd i{display:block;font-size:13px;line-height:1.3;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cd b{margin-top:6px;font-weight:600}.cd i{color:var(--dim)}
-#again,#more{margin-bottom:14px}#picks .from{font-size:13px;color:var(--dim);margin:14px 0 0}
+#kinds{margin-top:12px}#kinds[hidden]{display:none}#kinds button{min-height:44px}
+#pull{height:0;overflow:hidden;display:grid;place-items:center;transition:height .25s ease}#pull.held{transition:none}
+#pull i{width:30px;height:30px;border-radius:50%;background:conic-gradient(#0000 calc((1 - var(--far,0))*100%),var(--hot));-webkit-mask:radial-gradient(circle,#0000 10px,#000 11px);mask:radial-gradient(circle,#0000 10px,#000 11px);transform:rotate(calc(var(--far,0)*270deg))}
+#pull.ready i{background:var(--hot)}#pull.on i{background:conic-gradient(#0000 8%,var(--hot));animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(630deg)}}
+.unseen:not(:focus-visible){position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#picks .from{font-size:13px;color:var(--dim);margin:14px 0 0}
 #picks h2{margin:14px 0 12px}
 .pick{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start;margin-bottom:22px}
 .pick b,.pick span,.pick p{display:block;margin:0}.pick .by{font-size:14px;color:var(--dim)}.pick p{font-size:15px;margin:6px 0 8px}
@@ -140,8 +145,8 @@ input[type=file]{padding:9px 12px;font-size:14px}
 <div id="app">
  <div id="main">
   <header><div class="top"><h1 id="title">Collection</h1><span class="tops"><button class="plus gear" id="gear" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M3 6h7M16 6h3M3 16h3M12 16h7"/><circle cx="13" cy="6" r="2.6"/><circle cx="9" cy="16" r="2.6"/></svg></button><button class="plus" id="add" aria-label="Add a CD"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M11 3v16M3 11h16"/></svg></button></span></div>
-  <div class="tools" id="tools"><input id="find" type="search" placeholder="Search your CDs" aria-label="Search your CDs"><select id="sort" aria-label="Sort by"><option value="new">Newest</option><option value="artist">Artist</option><option value="title">Title</option></select></div></header>
-  <div id="scroll"><p class="note" id="note" role="status">Opening your CDs…</p><div id="grid"></div><div id="picks" hidden></div></div>
+  <div class="tools" id="tools"><input id="find" type="search" placeholder="Search your CDs" aria-label="Search your CDs"><select id="sort" aria-label="Sort by"><option value="new">Newest</option><option value="artist">Artist</option><option value="title">Title</option></select></div><div class="seg" id="kinds" role="group" aria-label="Kind of suggestions" hidden><button data-kind="gap" aria-pressed="true">Artists you own</button><button data-kind="new" aria-pressed="false">New artists</button></div></header>
+  <div id="scroll"><div id="pull" role="status"><i></i><span class="unseen"></span></div><p class="note" id="note" role="status">Opening your CDs…</p><div id="grid"></div><div id="picks" hidden></div></div>
   <nav aria-label="Lists"><button data-tab="own" aria-pressed="true">Collection</button><button data-tab="want" aria-pressed="false">Wishlist</button><button data-tab="for" aria-pressed="false">For you</button></nav>
  </div>
  <div id="shade" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh"></section></div>

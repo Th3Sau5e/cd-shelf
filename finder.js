@@ -2,7 +2,7 @@
 // ListenBrainz tells which artists are played by the same people; MusicBrainz tells which albums an artist made.
 // Both are free. They are sent artist names (or the artists' MusicBrainz ids), and only while For you is on screen.
 const finder = (() => {
-  const SIZE = { gap: 5, new: 9 }, SPARE = 18, DAY = 864e5;
+  const SIZE = { gap: 8, new: 8 }, SPARE = 18, DAY = 864e5;
   const NEAR = "https://labs.api.listenbrainz.org/similar-artists/json?algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30&artist_mbids=";
   const flat = music.flat;
   const plain = t => String(t).replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\b(super |special |expanded )?(deluxe|remastered)\b.*$/i, " ").trim() || String(t);
@@ -49,15 +49,15 @@ const finder = (() => {
       for (let i = 0; i < show.length; i++) {
         if (show[i] && !show[i].old) continue;
         const on = show.filter(Boolean), settled = on.filter(s => !s.old), most = kind === "gap" ? 2 : 1, who = s => kind === "gap" ? s.from[0] : s.artist;
-        const fits = l => l.filter(s => !on.some(o => o.key === s.key) && settled.filter(o => who(o) === who(s)).length < most);
-        let l = fits(fresh(all[kind], kind)), s = l.length ? draw1(l, x => x.weight) : null;
+        const fits = (l, strict = true) => l.filter(s => !on.some(o => o.key === s.key) && (!strict || settled.filter(o => who(o) === who(s)).length < most));
+        const unseen = fresh(all[kind], kind); let l = fits(unseen); if (!l.length && !busy) l = fits(unseen, false);   // more by one artist only when there is no other choice
+        let s = l.length ? draw1(l, x => x.weight) : null;
         if (!s && show[i] && busy) continue;
         if (!s) s = fits([...all[kind].values()]).sort((a, b) => mem.seen.indexOf(a.key) - mem.seen.indexOf(b.key))[0];
         if (s) { show[i] = s; changed = true; } else if (show[i]) { delete show[i].old; changed = true; }
       }
     }
     if (changed) save();
-    return [...mem.show.gap, ...mem.show.new].filter(Boolean);
   }
 
   async function json(url, tries = 1) {
@@ -67,13 +67,13 @@ const finder = (() => {
     return json(url, tries - 1);
   }
   // the next thing worth asking for; null when there is enough
-  function next(wanted) {
+  function next(wanted, kind) {
     const own = [...owners()], now = Date.now(), all = pool();
     const done = ([k]) => failed.has(k) || (mem.artists[k] && (!mem.artists[k].mbid || (mem.artists[k].like && now - mem.albums[mem.artists[k].mbid]?.at < 30 * DAY)));
     const ready = own.filter(done).length, spare = new Set(fresh(all.new, "new").map(s => s.artist)).size;
     const other = near().filter(a => !mem.albums[a.mbid] && !failed.has(a.mbid));
     const some = shuffled(own.filter(x => !done(x))).slice(0, 3);   // a few at a time, as ListenBrainz can be slow
-    if (some.length && (ready < 4 || spare >= SIZE.new || !other.length)) return async () => { const l = await Promise.allSettled(some.map(x => learn(x, wanted))); if (l.every(x => x.status === "rejected")) throw l[0].reason; };
+    if (some.length && (kind() === "gap" || ready < 4 || spare >= SIZE.new || !other.length)) return async () => { const l = await Promise.allSettled(some.map(x => learn(x, wanted))); if (l.every(x => x.status === "rejected")) throw l[0].reason; };
     if (spare < SPARE && other.length) { const a = draw1(other, x => x.part * x.part); return () => albums(a.mbid, wanted).catch(e => { if (wanted()) failed.add(a.mbid); throw e; }); }
     return null;
   }
@@ -88,11 +88,11 @@ const finder = (() => {
     } catch (e) { if (wanted()) failed.add(k); throw e; }
   }
   // looks for more until there are enough to spare; "tell" runs whenever there is something new to show
-  async function search(wanted, tell) {
+  async function search(wanted, kind, tell) {
     if (busy || !items.length) return;
     busy = true; trouble = false; let misses = 0; tell();
     while (wanted()) {
-      const job = next(wanted); if (!job) break;
+      const job = next(wanted, kind); if (!job) break;
       try { await job(); misses = 0; save(); } catch { if (!wanted()) break; if (++misses >= 3 || !navigator.onLine) { trouble = true; break; } }
       tell();
     }
@@ -105,12 +105,12 @@ const finder = (() => {
       hand = list; const m = await store.extra("finder"); if (m.show) mem = m;
       else mem.seen = list.map(key);   // the first suggestions were all on the page before, so new ones go first
     },
-    page: now => { items = now; return fill(); },
-    refresh: () => {
-      const on = [...mem.show.gap, ...mem.show.new].filter(Boolean).map(s => s.key);
-      mem.seen = [...mem.seen.filter(k => !on.includes(k)), ...on].slice(-600); for (const l of Object.values(mem.show)) for (const s of l) if (s) s.old = true; failed.clear(); save();
+    page: (now, kind) => { items = now; fill(); return mem.show[kind].filter(Boolean); },
+    refresh: kind => {
+      const on = mem.show[kind].filter(Boolean).map(s => s.key);
+      mem.seen = [...mem.seen.filter(k => !on.includes(k)), ...on].slice(-600); for (const s of mem.show[kind]) if (s) s.old = true; failed.clear(); save();
     },
-    search, waiting: () => busy && Object.values(mem.show).some(l => l.some(s => s?.old)), state: () => busy ? "busy" : trouble ? "trouble" : "",
+    search, waiting: kind => busy && mem.show[kind].some(s => s?.old), state: () => busy ? "busy" : trouble ? "trouble" : "",
     snapshot: () => ({ gap: [...mem.show.gap], new: [...mem.show.new] }), putBack: s => { mem.show = s; save(); },
     keep: (s, cover) => { for (const l of Object.values(mem.show)) for (const x of l) if (x?.key === s.key) x.cover = cover; save(); }
   };

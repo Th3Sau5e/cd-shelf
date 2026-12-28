@@ -88,7 +88,7 @@ async function settingsSheet() {
 let shown = [];
 function draw() {
   $("#title").textContent = { own: "Collection", want: "Wishlist", for: "For you" }[tab];
-  const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = !picks;
+  const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; if (!picks) $("#pull").style.height = 0;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
   if (!ready) return;
   if (picks) return drawPicks();
@@ -105,29 +105,30 @@ function draw() {
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
 }
 // ---------- suggestions ----------
-let picked = [];
+let picked = [], kind = "gap";   // the tab that is open: "gap" for artists you own, "new" for new artists
 const names = l => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " and " + l.at(-1);
 function drawPicks() {
   const own = kept().filter(x => x.status === "own"), no = items.filter(x => x.status === "no");
   const mineBy = a => own.filter(x => norm(x.artist) === norm(a));
-  picked = finder.page(items).map(s => ({ ...s, gap: s.from.includes(s.artist) || mineBy(s.artist).length > 0, has: s.from.flatMap(mineBy) }));
+  picked = finder.page(items, kind).map(s => ({ ...s, gap: kind === "gap", has: s.from.flatMap(mineBy) }));
   const row = s => { const by = [...new Set(s.has.map(x => x.artist))], i = picked.indexOf(s);
     const own = by.length > 1 ? `CDs by ${names(by)}` : `${s.has.length} ${by[0]} CD${s.has.length > 1 ? "s" : ""}`;
     return `<div class="pick"><button class="see" data-see="${i}" aria-label="Songs on ${esc(s.title)}">${art(s)}</button><div><b>${esc(s.title)}</b><span class="by">${esc(s.artist)}, ${esc(s.year)}</span><p>${s.near ? "" : `You own ${esc(own)}. `}${esc(s.why)}</p><div class="acts"><button class="pill" data-want="${i}" aria-label="I want it: add ${esc(s.title)} to wishlist">I want it</button><button class="no" data-no="${i}" aria-label="Not for me: ${esc(s.title)}">Not for me</button></div></div></div>`; };
-  const part = (title, l) => l.length ? `<h2>${title}</h2>` + l.map(row).join("") : "";
-  const state = finder.state(), different = id => `<button class="alt" id="${id}">Show me different albums</button>`;
-  $("#picks").innerHTML = (picked.length ? different("again") : "") + (finder.waiting() ? `<p class="note" role="status">Finding more albums for you. They will take the place of these…</p>` : state === "trouble" ? `<p class="note" role="status">New albums could not be found just now. Check your connection and try again.</p>` : "") + part("Missing from artists you own", picked.filter(s => s.gap)) + part("New artists to try", picked.filter(s => !s.gap)) + (picked.length > 3 ? different("more") : "") + (no.length ? `<button class="alt" id="back">Bring back ${no.length} you turned down</button>` : "") + (own.length ? `<p class="from">To find these, the app sends the names of artists you own to MusicBrainz and ListenBrainz, two free music sites. Your CD list stays on this phone.</p>` : "");
+  const state = finder.state();
+  document.querySelectorAll("#kinds button").forEach(b => b.setAttribute("aria-pressed", b.dataset.kind === kind));
+  $("#picks").innerHTML = (state === "trouble" ? `<p class="note" role="status">New albums could not be found just now. Check your connection and try again.</p>` : "") + picked.map(row).join("") + `<button class="alt unseen" id="again">Show me different albums</button>` + (no.length ? `<button class="alt" id="back">Bring back ${no.length} you turned down</button>` : "") + (own.length ? `<p class="from">To find these, the app sends the names of artists you own to MusicBrainz and ListenBrainz, two free music sites. Your CD list stays on this phone.</p>` : "");
+  spin();
   const n = $("#note"); n.hidden = picked.length > 0;
   n.textContent = own.length ? (state === "busy" ? "Finding albums for you…" : "No suggestions right now. Check your connection, then open this page again.") : "Add a few CDs you own and suggestions will appear here.";
 }
 const onPicks = () => tab === "for" && !document.hidden;
 let coming = new Set();
 // looks for more albums while For you is open, and gets the covers of the ones on it
-function findMore() { finder.search(onPicks, async () => { while (!$("#shade").hidden) await wait(400); if (onPicks()) { draw(); covers(); } }); }
+function findMore() { finder.search(onPicks, () => kind, async () => { while (!$("#shade").hidden || touching) await wait(200); if (onPicks()) { draw(); covers(); } }); }
 function covers() {
   for (const s of picked) if (s.mbid && s.cover === undefined && !coming.has(s.key)) {
     coming.add(s.key);
-    music.small(s.mbid).then(c => { finder.keep(s, c); const i = picked.findIndex(x => x.key === s.key); if (i < 0) return; picked[i].cover = c; if (tab === "for" && c) { const el = $(`[data-see="${i}"]`); if (el && $("#shade").hidden) el.innerHTML = art(picked[i]); } }).catch(() => { const i = picked.findIndex(x => x.key === s.key), el = $(`[data-see="${i}"]`); if (el && tab === "for" && $("#shade").hidden) el.innerHTML = `<span class="art"><img src="${esc(music.thumb(s.mbid))}" alt=""></span>`; }).finally(() => coming.delete(s.key));
+    music.small(s.mbid).then(c => { finder.keep(s, c); const i = picked.findIndex(x => x.key === s.key); if (i < 0) return; picked[i].cover = c; if (tab === "for" && c) { const el = $(`[data-see="${i}"]`); if (el && !touching && $("#shade").hidden) el.innerHTML = art(picked[i]); } }).catch(() => { const i = picked.findIndex(x => x.key === s.key), el = $(`[data-see="${i}"]`); if (el && tab === "for" && $("#shade").hidden) el.innerHTML = `<span class="art"><img src="${esc(music.thumb(s.mbid))}" alt=""></span>`; }).finally(() => coming.delete(s.key));
   }
 }
 // an album found online gets its songs, genres and big cover once it is on a list
@@ -137,9 +138,35 @@ async function complete(id) {
 }
 // what is kept of a suggestion when it goes on a list
 const entry = ({ id, title, artist, year, genre, mbid, tracks, genres, cover }) => ({ id, title, artist, year, genre, ...(mbid ? { mbid } : {}), ...(tracks ? { tracks } : {}), ...(genres?.length ? { genres } : {}), ...(cover ? { cover } : {}) });
+// ---------- pull down to refresh ----------
+let touching = false, spinUntil = 0;
+const PULL = 64, OPEN = 52;   // how far to pull, and how tall the space for the circle stays while it turns
+const turning = () => finder.waiting(kind) || Date.now() < spinUntil;
+function spin() {
+  const p = $("#pull"), on = turning(); if (touching) return;
+  p.classList.toggle("on", on); p.classList.remove("held"); p.style.height = (on ? OPEN : 0) + "px"; p.style.setProperty("--far", 1); $("#pull span").textContent = on ? "Finding different albums" : "";
+}
+function refresh() {
+  finder.refresh(kind); spinUntil = Date.now() + 700; $("#scroll").scrollTop = 0;
+  findMore(); draw(); covers(); setTimeout(() => { if (tab === "for") spin(); }, 750);
+}
+{
+  const box = $("#scroll"), p = $("#pull"); let from = null, side = 0, far = 0;
+  box.addEventListener("touchstart", e => { touching = tab === "for" && ready; from = touching && e.touches.length === 1 && box.scrollTop <= 0 && !turning() ? e.touches[0].clientY : null; side = e.touches[0].clientX; far = 0; }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (from === null) return;
+    const down = e.touches[0].clientY - from;
+    if (!far && (down <= 0 || !e.cancelable || Math.abs(e.touches[0].clientX - side) > down)) { from = null; return; }   // an ordinary scroll
+    e.preventDefault(); far = Math.max(1, Math.min(110, down * .5));
+    p.classList.add("held"); p.classList.toggle("ready", far >= PULL); p.style.height = far + "px"; p.style.setProperty("--far", Math.min(1, far / PULL));
+  }, { passive: false });
+  const end = go => { touching = false; const enough = go && from !== null && far >= PULL; from = null; far = 0; p.classList.remove("held", "ready"); if (tab === "for" && ready) enough ? refresh() : spin(); };
+  box.addEventListener("touchend", e => { if (!e.touches.length) end(true); }); box.addEventListener("touchcancel", () => end(false));
+}
+$("#kinds").onclick = e => { const b = e.target.closest("button"); if (!b || b.dataset.kind === kind) return; kind = b.dataset.kind; spinUntil = 0; $("#scroll").scrollTop = 0; draw(); if (ready) { covers(); findMore(); } };
 $("#picks").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "again" || b.id === "more") { finder.refresh(); $("#scroll").scrollTop = 0; findMore(); draw(); covers(); return; }
+  if (b.id === "again") return refresh();
   if (b.id === "back") { for (const x of items.filter(x => x.status === "no")) try { await drop(x); } catch { return; } return; }
   if (b.dataset.see) { const { from, why, gap, has, key, weight, score, near, ...s } = picked[b.dataset.see]; return detail({ ...s, id: CATALOG.find(c => same(c, s))?.id || "sug-" + norm(s.artist + s.title), sample: true }); }
   const yes = "want" in b.dataset, s = picked[b.dataset.want ?? b.dataset.no];
