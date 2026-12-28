@@ -94,15 +94,15 @@ function draw() {
   if (picks) return drawPicks();
   const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = $("#sort").value;
   shown = [...mine]
-    .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ")).includes(q));
+    .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
   if (sort === "new") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
   else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])));
   if (tab === "want") shown.sort((a, b) => !!b.top - !!a.top);   // most wanted first
-  $("#quick").innerHTML = !mine.length ? "" : tab === "own" ? `<button class="alt" id="pick">Pick a CD for me</button><button class="alt" id="stats">Stats</button>` : `<button class="alt" id="share">Share wishlist</button>`;
+  $("#quick").innerHTML = !mine.length ? "" : tab === "own" ? visit !== null && visit === $("#find").value ? `<button class="alt" id="stats">‹ Back to stats</button>` : `<button class="alt" id="pick">Pick a CD for me</button><button class="alt" id="stats">Stats</button>` : `<button class="alt" id="share">Share wishlist</button>`;
   const n = $("#note"); n.hidden = false;
   n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup in Settings." : "Nothing on your wishlist. Tap + to add a CD you want.")
     : !shown.length ? "None of your CDs match that search."
-    : mine.length + (mine.length === 1 ? " CD" : " CDs");
+    : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs");
   $("#grid").innerHTML = shown.map((c, i) => `<button class="cd" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i></button>`).join("");
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
 }
@@ -427,21 +427,50 @@ function pickOne() {
 }
 // ---------- collection stats ----------
 const tally = l => [...l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+// one part at a time, each on its own tab, so there is no long page to find your way in
+let part = "totals", visit = null;   // the open tab, and what was tapped there to see its CDs
 function statsSheet() {
-  sheet = { kind: "stats" }; const own = items.filter(x => x.status === "own"), many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  sheet = { kind: "stats" }; const me = sheet, own = items.filter(x => x.status === "own"), all = own.length, many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const tracks = own.flatMap(c => ((c.release && c.tracks) || CATALOG.find(x => same(x, c))?.tracks || c.tracks || []).flat()), hours = Math.round(tracks.reduce((t, x) => t + (x[1] || 0), 0) / 3600);
-  const artists = tally(own.map(c => c.artist)), kinds = tally(own.flatMap(genres)), years = own.filter(c => +c.year).sort((a, b) => a.year - b.year);
-  const bars = l => `<div class="bars">${l.map(([name, n]) => `<button type="button" data-look-for="${esc(name)}" aria-label="${esc(name)}: ${many(n, "CD")}. Show them"><span>${esc(name)}</span><u><i style="width:${n / l[0][1] * 100}%"></i></u><b>${n}</b></button>`).join("")}</div>`;
-  let decades = "";
-  if (years.length) {
-    const count = new Map(tally(years.map(c => Math.floor(c.year / 10) * 10))), from = Math.floor(years[0].year / 10) * 10, to = Math.floor(years.at(-1).year / 10) * 10, most = Math.max(...count.values()), all = [];
-    for (let d = from; d <= to; d += 10) all.push([d, count.get(d) || 0]);
-    decades = `<h3>Decades</h3><div class="cols" role="list">${all.map(([d, n]) => `<div role="listitem" aria-label="${d}s: ${many(n, "CD")}"><b>${n || ""}</b><i style="height:${n / most * 110}px"></i><span>${all.length > 6 ? "’" + String(d).slice(2) : d}s</span></div>`).join("")}</div>`;
+  const artists = tally(own.map(c => c.artist)), kinds = tally(own.flatMap(genres)), years = own.filter(c => +c.year).sort((a, b) => a.year - b.year), decs = tally(years.map(c => Math.floor(c.year / 10) * 10));
+  // who leads, in words: says so when several share the first place
+  const lead = (l, one, tie, none) => { const top = l.filter(x => x[1] === l[0][1]); return top.length === 1 ? one(...top[0]) : top.length <= 3 && l[0][1] > 1 ? tie(names(top.map(x => x[0])), l[0][1]) : none(l[0][1]); };
+  const ICON = { artists: `<path d="M4 7l3.5 4L11 4l3.5 7L18 7l-1.5 10h-11z"/>`, genres: `<path d="M4 18v-5M9 18V5M14 18v-9M19 18V8"/>`, decades: `<circle cx="11" cy="11" r="8"/><path d="M11 6v5l3.5 2"/>`, ends: `<path d="M3 11h16M7 7l-4 4 4 4M15 7l4 4-4 4"/>` };
+  const card = (id, title, say, html) => `<section class="card" id="st-${id}"><div class="head"><span class="badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON[id]}</svg></span><div><h3>${title}</h3><p>${esc(say)}</p></div></div>${html}</section>`;
+  const num = (n, w) => `<div aria-label="${many(n, w)}"><b data-count="${n}" aria-hidden="true">${n}</b><span aria-hidden="true">${w}${n === 1 ? "" : "s"}</span></div>`;
+  const parts = [["totals", "Overview"], ["artists", "Artists"]], html = {};
+  html.totals = `<section class="card totals"><div class="spin" aria-label="${many(all, "CD")}"><i aria-hidden="true"></i><p aria-hidden="true"><b data-count="${all}">${all}</b>CD${all === 1 ? "" : "s"}</p></div><div class="nums">${num(artists.length, "artist")}${num(tracks.length, "song")}<div aria-label="${many(hours, "hour")} of music"><b data-count="${hours}" aria-hidden="true">${hours}</b><span aria-hidden="true">hour${hours === 1 ? "" : "s"} of music</span></div></div></section>`;
+  html.artists = card("artists", "Top artists", lead(artists, (a, n) => `${a} leads with ${many(n, "CD")}.`, (a, n) => `${a} share first place with ${n} CDs each.`, n => n === 1 ? "One CD each so far." : `Several artists share first place with ${n} CDs each.`),
+    `<div class="ranks">${artists.slice(0, 5).map(([a, n], i) => { const his = own.filter(c => c.artist === a); return `<button type="button" data-look-for="${esc(a)}" style="--i:${i}" aria-label="${esc(a)}: ${many(n, "CD")}. Show them"><em>${artists.findIndex(x => x[1] === n) + 1}</em><span>${esc(a)}<small>${many(n, "CD")}</small></span><span class="fan">${his.slice(0, 4).map(art).join("")}</span></button>`; }).join("")}</div><p class="note">Tap an artist to see their CDs.</p>`);
+  if (kinds.length) {
+    parts.push(["genres", "Genres"]);
+    html.genres = card("genres", "Top genres", lead(kinds, (g, n) => `${g} is on ${n} of your ${many(all, "CD")}.`, (g, n) => `${g} are each on ${n} of your ${all} CDs.`, () => "A good mix, with no clear winner yet."),
+      `<div class="meters">${kinds.slice(0, 6).map(([g, n], i) => `<button type="button" data-look-for="${esc(g)}" style="--i:${i};--n:${Math.min(all, 24)}" aria-label="${esc(g)}: ${n} of ${many(all, "CD")}. Show them"><span>${esc(g)}</span><b>${n}</b><u><i style="width:calc(${n / all * 100}% - 1px)"></i></u></button>`).join("")}</div><p class="note">Each row is your whole collection, and the lit part is that genre. A CD can have several. Tap a genre to see its CDs.</p>`);
   }
-  const line = (w, c) => c ? `<div class="row">${art(c)}<div><span>${w}</span><b>${esc(c.title)}</b><span>${esc(c.artist)}, ${esc(c.year)}</span></div></div>` : "";
-  open(bar("Your stats") + `<div class="body"><div class="tiles"><div><b>${own.length}</b><span>CD${own.length === 1 ? "" : "s"}</span></div><div><b>${artists.length}</b><span>artist${artists.length === 1 ? "" : "s"}</span></div><div><b>${tracks.length}</b><span>song${tracks.length === 1 ? "" : "s"}</span></div><div><b>${hours}</b><span>hour${hours === 1 ? "" : "s"} of music</span></div></div>
-<h3>Top artists</h3>${bars(artists.slice(0, 5))}${kinds.length ? `<h3>Top genres</h3>${bars(kinds.slice(0, 6))}<p class="note" style="margin:0">A CD with several genres counts once for each.</p>` : ""}${decades}${years.length > 1 ? `<h3>Oldest and newest</h3>${line("Oldest", years[0])}${line("Newest", years.at(-1))}` : ""}</div>`);
-  $("#sheet").querySelectorAll("[data-look-for]").forEach(b => b.onclick = () => { close(); tab = "own"; $("#find").value = b.dataset.lookFor; $("#scroll").scrollTop = 0; draw(); });
+  if (years.length) {
+    parts.push(["decades", "Decades"]);
+    const count = new Map(decs), from = Math.min(...count.keys()), to = Math.max(...count.keys()), most = decs[0][1], list = []; for (let d = from; d <= to; d += 10) list.push([d, count.get(d) || 0]);
+    html.decades = card("decades", "Decades", lead(decs, (d, n) => `The ${d}s lead with ${many(n, "CD")}.`, (d, n) => `The ${d.replace(/\d{4}/g, "$&s")} share first place with ${n} CDs each.`, () => "Spread evenly over the years."),
+      `<div class="cols">${list.map(([d, n], i) => `<button type="button" ${n ? `data-look-for="${d}s"` : "disabled"} class="${n === most ? "most" : ""}" style="--i:${i}" aria-label="${d}s: ${many(n, "CD")}${n ? ". Show them" : ""}"><b>${n || ""}</b><i style="height:${n / most * 120}px"></i><span>${list.length > 6 ? "’" + String(d).slice(2) : d}s</span></button>`).join("")}</div><p class="note">Tap a decade to see its CDs.</p>`);
+    const [a, z] = [years[0], years.at(-1)], apart = z.year - a.year;
+    if (apart) html.totals += card("ends", "Oldest and newest", `${many(apart, "year")} apart.`, `<div class="ends">${[["Oldest", a], ["Newest", z]].map(([w, c]) => `<button type="button" data-cd="${esc(c.id)}" aria-label="${w}: ${esc(c.title)} by ${esc(c.artist)}, ${esc(c.year)}. Open it">${art(c)}<em>${w}</em><b>${esc(c.year)}</b><span>${esc(c.title)}</span></button>`).join("")}</div>`);
+  }
+  if (!html[part]) part = "totals";
+  open(bar("Your stats") + `<div class="jump" role="group" aria-label="Kind of stats">${parts.map(([id, t]) => `<button type="button" data-to="${id}">${t}</button>`).join("")}</div><div class="body stats"></div>`);
+  const box = $("#sheet .stats"), tabs = [...$("#sheet").querySelectorAll("[data-to]")];
+  const counting = b => { const n = +b.dataset.count, from = performance.now(), step = t => { if (sheet !== me || !b.isConnected) return; const k = Math.min(1, Math.max(0, (t - from) / 900)); b.textContent = Math.round(n * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); }; b.textContent = 0; requestAnimationFrame(step); };
+  const go = id => {
+    part = id; tabs.forEach(b => b.setAttribute("aria-pressed", b.dataset.to === id));
+    box.className = "body stats" + (still() ? "" : " moving"); box.innerHTML = html[id]; box.scrollTop = 0;
+    if (!still()) { box.querySelectorAll("[data-count]").forEach(counting); box.offsetWidth; box.classList.add("in"); }   // measured first, so that the motion starts from the beginning
+  };
+  tabs.forEach(b => b.onclick = () => go(b.dataset.to));
+  box.onclick = e => {
+    const b = e.target.closest("[data-look-for],[data-cd]"); if (!b) return;
+    if (b.dataset.cd) { const c = items.find(x => x.id === b.dataset.cd); if (c) { close(); detail(c); } return; }
+    close(); tab = "own"; visit = $("#find").value = b.dataset.lookFor; $("#scroll").scrollTop = 0; draw();
+  };
+  go(part);
 }
 // ---------- wishlist: most wanted, price and notes ----------
 const wishes = cd => `<div class="wish"><button type="button" class="alt" id="top" aria-pressed="${!!cd.top}"><span aria-hidden="true">★</span> Most wanted</button><label>Price<input id="w-price" maxlength="40" placeholder="Such as $12" value="${esc(cd.price)}"></label><label>Notes<textarea id="w-note" maxlength="500" rows="2" placeholder="Such as where you saw it">${esc(cd.note)}</textarea></label></div>`;
@@ -588,10 +617,10 @@ async function lookUp(code, status) {
 
 // ---------- events ----------
 $("#add").onclick = () => addSheet();
-$("#quick").onclick = e => { const b = e.target.closest("button"); if (b) ({ pick: pickOne, stats: statsSheet, share: shareSheet })[b.id](); };
+$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: pickOne, stats: statsSheet, share: shareSheet })[b.id](); };
 $("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
-$("#find").oninput = draw; $("#sort").onchange = draw;
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); } });
+$("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); } });
 document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
 const leave = () => (sheet?.leave || close)();
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
