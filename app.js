@@ -84,6 +84,32 @@ async function settingsSheet() {
   } catch { if (btn.isConnected) btn.textContent = "The backup could not be made"; }
 }
 
+// ---------- swiping sideways ----------
+// The page follows the finger; the tab beside it opens when it is let go far enough or fast enough.
+// "beside" gives the next tab (1) or the one before (-1), and nothing at the ends; "go" opens it, coming from that side.
+function swiping(area, page, beside, go) {
+  let from = null, way = "", dx = 0; const to = x => beside(x < 0 ? 1 : -1);
+  const end = done => {
+    if (!from || way !== "side") return from = null;
+    const next = to(dx), quick = Date.now() - from.at < 300 && Math.abs(dx) > 30, p = page(), was = dx; from = null; p.style.transform = "";
+    if (done && next && (quick || Math.abs(was) > area.clientWidth * .25)) return go(next, was < 0 ? 1 : -1);
+    if (!still()) p.animate([{ transform: `translateX(${was}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
+  };
+  area.addEventListener("touchstart", e => {
+    if (e.touches.length > 1) return end(false);
+    const t = e.touches[0]; from = { x: t.clientX, y: t.clientY, at: Date.now() }; way = ""; dx = 0;
+    for (const k of ["touchend", "touchcancel"]) e.target.addEventListener(k, () => { if (!e.target.isConnected) end(false); }, { once: true });   // redrawn under the finger: the area no longer hears it
+  }, { passive: true });
+  area.addEventListener("touchmove", e => {
+    if (!from) return; const x = e.touches[0].clientX - from.x, y = e.touches[0].clientY - from.y;
+    if (!way) { if (Math.hypot(x, y) < 8) return; way = Math.abs(x) > Math.abs(y) * 1.2 && e.cancelable && !$("#pull.held") ? "side" : "scroll"; }
+    if (way !== "side") return;
+    e.preventDefault(); dx = to(x) ? x : x / 4; page().style.transform = `translateX(${dx}px)`;   // it pulls back at the first and last tab
+  }, { passive: false });
+  area.addEventListener("touchend", () => end(true)); area.addEventListener("touchcancel", () => end(false));
+}
+const slideIn = (el, side) => { if (side && !still()) el.animate([{ transform: `translateX(${side * 70}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }); };
+
 // ---------- main screen ----------
 let shown = [];
 function draw() {
@@ -462,27 +488,11 @@ function statsSheet() {
   const go = (id, side = 0) => {
     part = id; tabs.forEach(b => b.setAttribute("aria-pressed", b.dataset.to === id));
     box.className = "body stats" + (still() ? "" : " moving"); box.innerHTML = `<div class="page">${html[id]}</div>`; box.scrollTop = 0;
-    if (!still()) { box.querySelectorAll("[data-count]").forEach(counting); box.offsetWidth; box.classList.add("in"); if (side) box.firstElementChild.animate([{ transform: `translateX(${side * 70}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }); }   // measured first, so that the motion starts from the beginning
+    if (!still()) { box.querySelectorAll("[data-count]").forEach(counting); box.offsetWidth; box.classList.add("in"); slideIn(box.firstElementChild, side); }   // measured first, so that the motion starts from the beginning
   };
   const order = parts.map(x => x[0]);
   tabs.forEach(b => b.onclick = () => go(b.dataset.to));
-  // swiping sideways: the page follows the finger, and the next or previous tab opens when it is let go far enough or fast enough
-  let from = null, way = "", dx = 0;
-  const page = () => box.firstElementChild, next = d => order[order.indexOf(part) + (d < 0 ? 1 : -1)];
-  box.addEventListener("touchstart", e => { const t = e.touches[0]; from = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; way = ""; dx = 0; if (!from) page().style.transform = ""; }, { passive: true });
-  box.addEventListener("touchmove", e => {
-    if (!from) return; const x = e.touches[0].clientX - from.x, y = e.touches[0].clientY - from.y;
-    if (!way) { if (Math.hypot(x, y) < 8) return; way = Math.abs(x) > Math.abs(y) * 1.2 && e.cancelable ? "side" : "scroll"; }
-    if (way !== "side") return;
-    e.preventDefault(); dx = next(x) ? x : x / 4; page().style.transform = `translateX(${dx}px)`;   // it pulls back at the first and last tab
-  }, { passive: false });
-  const end = done => {
-    if (!from || way !== "side") return from = null;
-    const to = next(dx), quick = Date.now() - from.at < 300 && Math.abs(dx) > 30, p = page(), was = dx; from = null; p.style.transform = "";
-    if (done && to && (quick || Math.abs(was) > box.clientWidth * .25)) return go(to, was < 0 ? 1 : -1);
-    if (!still()) p.animate([{ transform: `translateX(${was}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
-  };
-  box.addEventListener("touchend", () => end(true)); box.addEventListener("touchcancel", () => end(false));
+  swiping(box, () => box.firstElementChild, d => order[order.indexOf(part) + d], go);
   box.onclick = e => {
     const b = e.target.closest("[data-look-for],[data-cd]"); if (!b) return;
     if (b.dataset.cd) { const c = items.find(x => x.id === b.dataset.cd); if (c) { close(); detail(c); } return; }
@@ -638,7 +648,14 @@ $("#add").onclick = () => addSheet();
 $("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: pickOne, stats: statsSheet, share: shareSheet })[b.id](); };
 $("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
 $("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.tab; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); } });
+function openTab(to, side = 0) {
+  tab = to; spinUntil = 0; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); }
+  slideIn($("#scroll"), side);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => openTab(b.dataset.tab));
+// swiping goes through the bar at the bottom in order, and through both tabs of For you on the way
+const ALONG = [["own"], ["want"], ["for", "gap"], ["for", "new"]];
+swiping($("#scroll"), () => $("#scroll"), d => ALONG[ALONG.findIndex(([t, k]) => t === tab && (!k || k === kind)) + d], ([t, k], side) => { if (k) kind = k; openTab(t, side); });
 document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
 const leave = () => (sheet?.leave || close)();
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
