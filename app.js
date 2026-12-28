@@ -53,9 +53,21 @@ async function connect() {
 }
 // ---------- backup ----------
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-async function backupSheet() {
-  sheet = { kind: "backup" };
-  open(bar("Backup") + `<div class="body"><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+const looks = style => `<div class="looks">${LOOKS.filter(l => l.style === style).map(l => `<button type="button" data-pick="${l.id}" aria-pressed="${l.id === look()}"><i data-look="${l.id}"></i>${l.name}</button>`).join("")}</div>`;
+async function settingsSheet() {
+  sheet = { kind: "settings" };
+  open(bar("Settings") + `<div class="body"><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+  $("#sheet").querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
+    chosen(setLook(b.dataset.pick));
+  });
+  const chosen = saved => {
+    if (!saved) toast("The theme could not be saved, so it may go back next time.");
+    $("#sheet").querySelectorAll("[data-pick]").forEach(x => x.setAttribute("aria-pressed", x.dataset.pick === look()));
+    $("#sheet").querySelectorAll("[data-own]").forEach(x => x.setAttribute("aria-pressed", x.dataset.own === mine.style));
+  };
+  $("#own-main").oninput = e => chosen(setOwn({ main: e.target.value }));
+  $("#own-back").oninput = e => chosen(setOwn({ back: e.target.value }));
+  $("#sheet").querySelectorAll("[data-own]").forEach(b => b.onclick = () => chosen(setOwn({ style: b.dataset.own })));
   $("#restore").onchange = async e => {
     const f = e.target.files[0]; if (!f) return; $("#bnote").textContent = "Restoring…";
     try { const n = await store.restore(await f.text()); await connect(); close(); toast(`Restored ${n} CD${n === 1 ? "" : "s"}`); } catch (x) { $("#bnote").textContent = x.friendly || "That did not work. Please try again."; }
@@ -86,7 +98,7 @@ function draw() {
   if (sort === "new") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
   else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])));
   const n = $("#note"); n.hidden = false;
-  n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup." : "Nothing on your wishlist. Tap + to add a CD you want.")
+  n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup in Settings." : "Nothing on your wishlist. Tap + to add a CD you want.")
     : !shown.length ? "None of your CDs match that search."
     : mine.length + (mine.length === 1 ? " CD" : " CDs");
   $("#grid").innerHTML = shown.map((c, i) => `<button class="cd" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}">${art(c)}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i></button>`).join("");
@@ -225,12 +237,13 @@ function tint(px) {
   return { h: plain ? .09 : (top + .5) / 24, s: plain ? .1 : Math.min(.62, .26 + color / n), dark: light / n < .36, lidS: pale ? (some ? .38 : .06) : Math.min(.7, .4 + color / n), lidH: ((pale ? hint : top) + .5) / 24 };
 }
 function paint({ h, s, dark, lidH = h, lidS = s }) {
+  const plain = simple(); if (plain) lidH = lidS = 0;   // simple themes keep their own colours here, with a grey lid
   const set = dark
     ? { bg: hsl(h, s * .8, .17), glow: hsl(h, s, .27), ink: hsl(h, s * .4, .95), dim: hsl(h, s * .4, .78), line: hsl(h, s * .5, .4), print: hsl(h, s * .7, .23), soft: hsl(h, s * .7, .28), hot: hsl(h, Math.max(s, .3), .83), onhot: hsl(h, s, .12) }
     : { bg: hsl(h, s, .8), glow: hsl(h, s, .88), ink: hsl(h, s * .6, .11), dim: hsl(h, s * .5, .25), line: hsl(h, s * .6, .56), print: hsl(h, s, .74), soft: hsl(h, s, .9), hot: hsl(h, Math.max(s, .3), .22), onhot: "#fff" };
-  set.lid = hsl(lidH, lidS, .2); set.lidglow = hsl(lidH, lidS, .34); set.lidline = hsl(lidH, lidS, .52); set.lidhot = hsl(lidH, Math.min(1, lidS + .3), .84);
-  for (const k in set) $("#sheet").style.setProperty("--" + k, set[k]);
-  $("#sheet").style.colorScheme = dark ? "dark" : "light";
+  set.lid = hsl(lidH, lidS, .2); set.lidglow = hsl(lidH, lidS, .34); set.lidline = hsl(lidH, lidS, .52); set.lidhot = hsl(lidH, plain ? 0 : Math.min(1, lidS + .3), .84);
+  for (const k in set) if (!plain || k.startsWith("lid")) $("#sheet").style.setProperty("--" + k, set[k]);
+  if (!plain) $("#sheet").style.colorScheme = dark ? "dark" : "light";
 }
 function booklet(cd) {
   $("#sheet").classList.add("page"); $("#sheet").insertAdjacentHTML("afterbegin", `<div class="paper"></div>`);
@@ -353,7 +366,7 @@ const leave = () => (sheet?.leave || close)();
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#shade").hidden) leave(); });
 
-$("#backup").onclick = backupSheet;
+$("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { if (e.target.closest?.("#web")) e.target.remove(); }, true);   // no cover online: leave the plain square
 draw(); connect();
 
