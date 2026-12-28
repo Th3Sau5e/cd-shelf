@@ -459,12 +459,30 @@ function statsSheet() {
   open(bar("Your stats") + `<div class="jump" role="group" aria-label="Kind of stats">${parts.map(([id, t]) => `<button type="button" data-to="${id}">${t}</button>`).join("")}</div><div class="body stats"></div>`);
   const box = $("#sheet .stats"), tabs = [...$("#sheet").querySelectorAll("[data-to]")];
   const counting = b => { const n = +b.dataset.count, from = performance.now(), step = t => { if (sheet !== me || !b.isConnected) return; const k = Math.min(1, Math.max(0, (t - from) / 900)); b.textContent = Math.round(n * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); }; b.textContent = 0; requestAnimationFrame(step); };
-  const go = id => {
+  const go = (id, side = 0) => {
     part = id; tabs.forEach(b => b.setAttribute("aria-pressed", b.dataset.to === id));
-    box.className = "body stats" + (still() ? "" : " moving"); box.innerHTML = html[id]; box.scrollTop = 0;
-    if (!still()) { box.querySelectorAll("[data-count]").forEach(counting); box.offsetWidth; box.classList.add("in"); }   // measured first, so that the motion starts from the beginning
+    box.className = "body stats" + (still() ? "" : " moving"); box.innerHTML = `<div class="page">${html[id]}</div>`; box.scrollTop = 0;
+    if (!still()) { box.querySelectorAll("[data-count]").forEach(counting); box.offsetWidth; box.classList.add("in"); if (side) box.firstElementChild.animate([{ transform: `translateX(${side * 70}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }); }   // measured first, so that the motion starts from the beginning
   };
+  const order = parts.map(x => x[0]);
   tabs.forEach(b => b.onclick = () => go(b.dataset.to));
+  // swiping sideways: the page follows the finger, and the next or previous tab opens when it is let go far enough or fast enough
+  let from = null, way = "", dx = 0;
+  const page = () => box.firstElementChild, next = d => order[order.indexOf(part) + (d < 0 ? 1 : -1)];
+  box.addEventListener("touchstart", e => { const t = e.touches[0]; from = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; way = ""; dx = 0; if (!from) page().style.transform = ""; }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (!from) return; const x = e.touches[0].clientX - from.x, y = e.touches[0].clientY - from.y;
+    if (!way) { if (Math.hypot(x, y) < 8) return; way = Math.abs(x) > Math.abs(y) * 1.2 && e.cancelable ? "side" : "scroll"; }
+    if (way !== "side") return;
+    e.preventDefault(); dx = next(x) ? x : x / 4; page().style.transform = `translateX(${dx}px)`;   // it pulls back at the first and last tab
+  }, { passive: false });
+  const end = done => {
+    if (!from || way !== "side") return from = null;
+    const to = next(dx), quick = Date.now() - from.at < 300 && Math.abs(dx) > 30, p = page(), was = dx; from = null; p.style.transform = "";
+    if (done && to && (quick || Math.abs(was) > box.clientWidth * .25)) return go(to, was < 0 ? 1 : -1);
+    if (!still()) p.animate([{ transform: `translateX(${was}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
+  };
+  box.addEventListener("touchend", () => end(true)); box.addEventListener("touchcancel", () => end(false));
   box.onclick = e => {
     const b = e.target.closest("[data-look-for],[data-cd]"); if (!b) return;
     if (b.dataset.cd) { const c = items.find(x => x.id === b.dataset.cd); if (c) { close(); detail(c); } return; }
