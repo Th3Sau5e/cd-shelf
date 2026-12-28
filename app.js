@@ -139,7 +139,9 @@ async function complete(id) {
 // what is kept of a suggestion when it goes on a list
 const entry = ({ id, title, artist, year, genre, mbid, tracks, genres, cover }) => ({ id, title, artist, year, genre, ...(mbid ? { mbid } : {}), ...(tracks ? { tracks } : {}), ...(genres?.length ? { genres } : {}), ...(cover ? { cover } : {}) });
 // ---------- pull down to refresh ----------
-let touching = false, spinUntil = 0;
+let touching = false, spinUntil = 0, lastly;
+// the circle never turns for longer than this, however slow the music sites are
+async function settle() { while (!$("#shade").hidden || touching) await wait(200); if (onPicks()) { draw(); covers(); } }
 const PULL = 64, OPEN = 52;   // how far to pull, and how tall the space for the circle stays while it turns
 const turning = () => finder.waiting(kind) || Date.now() < spinUntil;
 function spin() {
@@ -148,11 +150,11 @@ function spin() {
 }
 function refresh() {
   finder.refresh(kind); spinUntil = Date.now() + 700; $("#scroll").scrollTop = 0;
-  findMore(); draw(); covers(); setTimeout(() => { if (tab === "for") spin(); }, 750);
+  findMore(); draw(); covers(); setTimeout(() => { if (tab === "for") spin(); }, 750); clearTimeout(lastly); lastly = setTimeout(settle, finder.LONGEST + 100);
 }
 {
   const box = $("#scroll"), p = $("#pull"); let from = null, side = 0, far = 0;
-  box.addEventListener("touchstart", e => { touching = tab === "for" && ready; from = touching && e.touches.length === 1 && box.scrollTop <= 0 && !turning() ? e.touches[0].clientY : null; side = e.touches[0].clientX; far = 0; }, { passive: true });
+  box.addEventListener("touchstart", e => { touching = tab === "for" && ready; from = touching && e.touches.length === 1 && box.scrollTop <= 0 && !turning() ? e.touches[0].clientY : null; side = e.touches[0].clientX; far = 0; if (touching) for (const t of ["touchend", "touchcancel"]) e.target.addEventListener(t, x => { if (!x.touches.length && !e.target.isConnected) end(false); }, { once: true }); }, { passive: true });   // a finger lifted from something that was redrawn meanwhile is not heard by the list
   box.addEventListener("touchmove", e => {
     if (from === null) return;
     const down = e.touches[0].clientY - from;
