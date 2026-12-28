@@ -116,7 +116,7 @@ const finder = (() => {
       const on = mem.show[kind].filter(Boolean).map(s => s.key);
       mem.seen = [...mem.seen.filter(k => !on.includes(k)), ...on].slice(-600); for (const s of mem.show[kind]) if (s) s.old = true; until[kind] = Date.now() + LONGEST; failed.clear(); save();
     },
-    search, LONGEST, waiting: kind => hunting(kind) && mem.show[kind].some(s => s?.old), state: () => busy ? "busy" : trouble ? "trouble" : "",
+    key, search, LONGEST, waiting: kind => hunting(kind) && mem.show[kind].some(s => s?.old), state: () => busy ? "busy" : trouble ? "trouble" : "",
     snapshot: () => ({ gap: [...mem.show.gap], new: [...mem.show.new] }), putBack: s => { mem.show = s; save(); },
     keep: (s, cover) => { for (const l of Object.values(mem.show)) for (const x of l) if (x?.key === s.key) x.cover = cover; save(); }
   };

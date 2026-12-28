@@ -84,6 +84,20 @@ const music = (() => {
       .filter(g => g.year && g.year <= year && g.score >= (g.ep ? 6 : 3)).sort((a, b) => b.score - a.score).slice(0, 12).map(({ ep, thumb, ...g }) => ({ ...g, genre: g.genres[0] || "" }));
   }
   // a small cover: "" when there is none
+  // the CD with a barcode (13 digits); null when it is not known. "release" is that very edition, "mbid" the album
+  async function barcode(code) {
+    const l = (await ask("release?limit=25&query=" + encodeURIComponent("barcode:" + (code[0] === "0" ? `(${code} OR ${code.slice(1)})` : code)))).releases || [];
+    const cd = r => (r.media || []).some(m => /CD/.test(m.format)), r = l.sort((a, b) => cd(b) - cd(a) || (b.status === "Official") - (a.status === "Official") || (a.date || "9").localeCompare(b.date || "9"))[0];
+    return r?.["release-group"] ? { ...group({ ...r, id: r["release-group"].id, "first-release-date": r.date }), release: r.id, place: r.country, thumb: undefined } : null;
+  }
+  const edition = id => "https://coverartarchive.org/release/" + id + "/front-250";
+  // songs, genres and cover of one edition; the album's own cover when the edition has none
+  async function version({ release, mbid }) {
+    const [r, info, cover] = await Promise.all([ask(`release/${release}?inc=recordings`), ask(`release-group/${mbid}?inc=genres`).catch(() => ({})),
+      picture("https://coverartarchive.org/release/" + release + "/front-500").catch(() => "").then(c => c || picture(CAA + mbid + "/front-500").catch(() => ""))]);
+    const tracks = (r.media || []).filter(m => m.tracks?.length).map(m => m.tracks.map(t => [t.title, Math.round((t.length || 0) / 1000)])), genres = (info.genres || []).filter(g => g.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map(nice);
+    return { ...(tracks.length ? { tracks } : {}), ...(genres.length ? { genres } : {}), ...(cover ? { cover } : {}) };
+  }
   const thumb = id => CAA + id + "/front-250", small = async id => { const r = await fetch(thumb(id)); return r.ok ? toText(await r.blob()) : ""; };
-  return { search, album, spotify, artist, albumsBy, small, thumb, flat };
+  return { search, album, spotify, artist, albumsBy, small, thumb, flat, barcode, edition, version };
 })();
