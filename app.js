@@ -594,8 +594,8 @@ function booklet(cd) {
   $("#sheet").classList.add("page"); $("#sheet").insertAdjacentHTML("afterbegin", `<div class="paper"></div>`);
   let seed = 0; for (const ch of cd.artist + cd.title) seed = (seed * 31 + ch.codePointAt(0)) >>> 0;
   paint({ h: seed % 24 / 24, s: .45, dark: false });
-  const img = $("#case .front img"), mine = sheet; if (!img) return;
-  const src = cover(cd), read = pic => { const t = colors(pic); if (t) { tints.set(src, t); paint(t); } };
+  const src = cover(cd), mine = sheet, img = $("#case .front img") || src && Object.assign(new Image(), { src }); if (!img) return;
+  const read = pic => { const t = colors(pic); if (t) { tints.set(src, t); paint(t); } };
   if (tints.has(src)) return paint(tints.get(src));   // known already: no change of colour while it opens
   const small = shelf(cd)?.querySelector("img");
   if (small?.complete && small.naturalWidth) read(small); else img.decode().then(() => sheet === mine && read(img)).catch(() => {});
@@ -696,13 +696,14 @@ function previews(cd) {
 function detail(cd, chosen, from) {
   sheet = { kind: "cd" }; const own = cd.status === "own";
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
-    : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
+    : own ? `<button class="big" id="hearing">I'm listening to this</button>${played(cd).length ? `<p class="tip">${heardLine(cd)}</p>` : ""}` : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${own && !cd.sample ? rating(cd) : ""}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { const was = newest(cd); close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(was)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
+  if (own && !cd.sample) $("#hearing").onclick = () => nowPlaying(cd);
   if (cd.status === "want") bindWishes(cd); else if (!cd.sample) bindRating(cd);
   if (chosen) { const mine = sheet; $("#another").onclick = () => { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
   previews(cd);
@@ -826,7 +827,7 @@ function statsSheet() {
   const artists = tally(own.map(c => c.artist)), kinds = tally(own.flatMap(genres)), years = own.filter(c => +c.year).sort((a, b) => a.year - b.year), decs = tally(years.map(c => Math.floor(c.year / 10) * 10));
   // who leads, in words: says so when several share the first place
   const lead = (l, one, tie, none) => { const top = l.filter(x => x[1] === l[0][1]); return top.length === 1 ? one(...top[0]) : top.length <= 3 && l[0][1] > 1 ? tie(names(top.map(x => x[0])), l[0][1]) : none(l[0][1]); };
-  const ICON = { artists: `<path d="M4 7l3.5 4L11 4l3.5 7L18 7l-1.5 10h-11z"/>`, genres: `<path d="M4 18v-5M9 18V5M14 18v-9M19 18V8"/>`, decades: `<circle cx="11" cy="11" r="8"/><path d="M11 6v5l3.5 2"/>`, ends: `<path d="M3 11h16M7 7l-4 4 4 4M15 7l4 4-4 4"/>` };
+  const ICON = { heard: `<path d="M4 14v-3a7 7 0 0 1 14 0v3"/><path d="M4 13h3v5H5.5A1.5 1.5 0 0 1 4 16.5zM18 13h-3v5h1.5a1.5 1.5 0 0 0 1.5-1.5z"/>`, waiting: `<path d="M18 12.5A7.5 7.5 0 1 1 9.5 4a6 6 0 0 0 8.5 8.5z"/>`, artists: `<path d="M4 7l3.5 4L11 4l3.5 7L18 7l-1.5 10h-11z"/>`, genres: `<path d="M4 18v-5M9 18V5M14 18v-9M19 18V8"/>`, decades: `<circle cx="11" cy="11" r="8"/><path d="M11 6v5l3.5 2"/>`, ends: `<path d="M3 11h16M7 7l-4 4 4 4M15 7l4 4-4 4"/>` };
   const card = (id, title, say, html) => `<section class="card" id="st-${id}"><div class="head"><span class="badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON[id]}</svg></span><div><h3>${title}</h3><p>${esc(say)}</p></div></div>${html}</section>`;
   const num = (n, w) => `<div aria-label="${many(n, w)}"><b data-count="${n}" aria-hidden="true">${n}</b><span aria-hidden="true">${w}${n === 1 ? "" : "s"}</span></div>`;
   const parts = [["totals", "Overview"], ["artists", "Artists"]], html = {};
@@ -846,6 +847,7 @@ function statsSheet() {
     const [a, z] = [years[0], years.at(-1)], apart = z.year - a.year;
     if (apart) html.totals += card("ends", "Oldest and newest", `${many(apart, "year")} apart.`, `<div class="ends">${[["Oldest", a], ["Newest", z]].map(([w, c]) => `<button type="button" data-cd="${esc(c.id)}" aria-label="${w}: ${esc(c.title)} by ${esc(c.artist)}, ${esc(c.year)}. Open it">${art(c)}<em>${w}</em><b>${esc(c.year)}</b><span>${esc(c.title)}</span></button>`).join("")}</div>`);
   }
+  parts.push(["diary", "Diary"]); html.diary = diaryPart(own, card);
   if (!html[part]) part = "totals";
   open(bar("Your stats") + `<div class="jump" role="group" aria-label="Kind of stats">${parts.map(([id, t]) => `<button type="button" data-to="${id}">${t}</button>`).join("")}</div><div class="body stats"></div>`);
   const box = $("#sheet .stats"), tabs = [...$("#sheet").querySelectorAll("[data-to]")];
@@ -859,11 +861,50 @@ function statsSheet() {
   tabs.forEach(b => b.onclick = () => go(b.dataset.to));
   swiping(box, () => box.firstElementChild, d => order[order.indexOf(part) + d], go);
   box.onclick = e => {
+    if (e.target.closest("#todiary")) return diarySheet();
     const b = e.target.closest("[data-look-for],[data-cd]"); if (!b) return;
     if (b.dataset.cd) { const c = items.find(x => x.id === b.dataset.cd); if (c) { close(); detail(c); } return; }
     close(); tab = "own"; visit = $("#find").value = b.dataset.lookFor; $("#scroll").scrollTop = 0; draw();
   };
   go(part);
+}
+// ---------- now playing, and the listening diary ----------
+// A CD keeps the times it was played itself ("plays", oldest first), so they are in every backup and move along with it.
+const played = cd => cd.plays || [], times = n => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`, clock = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const daysAgo = t => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY);
+const dayName = t => { const n = daysAgo(t), d = new Date(t); return n < 1 ? "today" : n === 1 ? "yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); };
+const onThe = t => daysAgo(t) < 2 ? dayName(t) : "on " + dayName(t), heardLine = cd => `Played ${times(played(cd).length)}, last ${onThe(played(cd).at(-1))}`;
+const forget = (cd, t) => { const { plays, ...rest } = newest(cd), left = (plays || []).filter(x => x !== t); return put(left.length ? { ...rest, plays: left } : rest); };
+function nowPlaying(cd) {
+  const was = newest(cd), last = played(was).at(-1), again = last && Date.now() - last < 30 * 6e4, at = again ? last : Date.now();   // opened again within half an hour: still the same listen
+  sheet = { kind: "playing" }; const me = sheet;
+  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
+  booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true });
+  if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+  const say = t => { if (sheet === me) $("#since").textContent = t; }, saved = again ? Promise.resolve() : put({ ...was, plays: [...played(was), at] });
+  saved.then(() => say(`Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`)).catch(() => {});
+  $("#nolog").onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await saved; await forget(cd, at); say("This one is not in your diary."); b.remove(); $("#sheet [data-close]").focus({ preventScroll: true }); } catch { b.disabled = false; } };
+}
+// the two cards for the diary in Stats
+function diaryPart(own, card) {
+  const heard = own.filter(c => played(c).length), total = heard.reduce((t, c) => t + played(c).length, 0), best = [...heard].sort((a, b) => played(b).length - played(a).length || played(b).at(-1) - played(a).at(-1)).slice(0, 3);
+  if (!total) return card("heard", "Your listening diary", "Nothing here yet.", `<p class="say">When you put on a CD, open it here and tap <b>I'm listening to this</b>. Your most played CDs and the ones you forgot about will show up here.</p>`);
+  // never played first, then those played longest ago; one from the last two weeks is not forgotten
+  const late = own.filter(c => !played(c).length || Date.now() - played(c).at(-1) > 14 * DAY).sort((a, b) => (played(a).at(-1) || 0) - (played(b).at(-1) || 0) || (a.added || 0) - (b.added || 0)).slice(0, 3);
+  return card("heard", "Most played", `You played ${total === 1 ? "one CD" : `CDs ${times(total)}`} so far.`, `<div class="ranks heard">${best.map((c, i) => `<button type="button" data-cd="${esc(c.id)}" style="--i:${i}" aria-label="${esc(c.title)}, played ${times(played(c).length)}. Open it">${art(c)}<span>${esc(c.title)}<small>${esc(c.artist)}</small></span><b>${played(c).length}×</b></button>`).join("")}</div><button class="alt" id="todiary" style="margin-top:12px">Open the diary</button>`)
+    + (late.length ? card("waiting", "Waiting for a listen", "Not played in a while, or not yet.", `<div class="three">${late.map(c => `<button type="button" data-cd="${esc(c.id)}" aria-label="${esc(c.title)}. Open it">${art(c)}<span>${esc(c.title)}</span><small>${played(c).length ? "Last " + onThe(played(c).at(-1)) : "Not played yet"}</small></button>`).join("")}</div>`) : "");
+}
+function diarySheet() {
+  sheet = { kind: "diary" }; const all = items.filter(x => x.status === "own").flatMap(c => played(c).map(t => [t, c])).sort((a, b) => b[0] - a[0]), MOST = 300, days = new Map();
+  for (const x of all.slice(0, MOST)) { const k = new Date(x[0]).setHours(0, 0, 0, 0); days.set(k, [...(days.get(k) || []), x]); }
+  const name = t => { const n = daysAgo(t); return n < 1 ? "Today" : n === 1 ? "Yesterday" : dayName(t); };
+  open(bar("Listening diary") + `<div class="body days"><button class="link more" id="back">‹ Stats</button>${all.length ? "" : `<p class="note">Nothing here yet.</p>`}${[...days].map(([d, l]) => `<section><h3>${name(d)}<small>${daysAgo(d) < 7 ? new Date(d).toLocaleDateString("en-US", { weekday: "long" }) : ""}</small></h3>${l.map(([t, c]) => `<div class="row">${art(c)}<div><b>${esc(c.title)}</b><span>${esc(c.artist)}, ${clock(t)}</span></div><button class="out" data-at="${t}" data-of="${esc(c.id)}" aria-label="Take ${esc(c.title)} at ${clock(t)} out of the diary">×</button></div>`).join("")}</section>`).join("")}${all.length > MOST ? `<p class="note">Showing the last ${MOST}.</p>` : ""}</div>`);
+  $("#back").onclick = () => { part = "diary"; statsSheet(); }; $("#back").focus({ preventScroll: true });
+  $("#sheet .days").onclick = async e => {
+    const b = e.target.closest("[data-at]"); if (!b) return; const cd = items.find(x => x.id === b.dataset.of); if (!cd) return;
+    const redo = () => { if (sheet?.kind !== "diary") return; const y = $("#sheet .body").scrollTop; diarySheet(); $("#sheet .body").scrollTop = y; };
+    const t = +b.dataset.at; try { await forget(cd, t); redo(); toast(`Took ${cd.title} out of the diary`, () => { const c = newest(cd); put({ ...c, plays: [...new Set([...played(c), t])].sort((x, y) => x - y) }).then(redo).catch(() => {}); }); } catch {}
+  };
 }
 // ---------- your rating: up to five stars ----------
 const rated = n => n ? `${n} of 5 stars` : "Tap a star to rate it";
