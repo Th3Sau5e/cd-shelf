@@ -418,16 +418,18 @@ async function remind() {
 setInterval(remind, 1500);
 for (const [k, v] of [["touchstart", true], ["touchend", false], ["touchcancel", false]]) document.addEventListener(k, e => { finger = v || e.touches.length > 0; }, { capture: true, passive: true });
 
-// A finger that taps a button often moves a few pixels. When a pull or a swipe takes hold of that small move, the phone no longer makes
-// a tap of it: the button lights up and nothing happens. So a touch that ends about where it began still counts as a tap.
+// Buttons react to the finger itself, not to the tap that an iPhone makes of it afterwards. The iPhone leaves that tap out when a pull or a
+// swipe took hold of a tiny move, and also while something else to tap is just appearing, such as the rows of Artists in Stats:
+// the button lights up and nothing happens. So a touch that ends about where it began is the tap.
 {
-  let tap = null;
-  document.addEventListener("touchstart", e => { const t = e.touches[0], el = e.touches.length === 1 && e.target.closest("button,a,label"); tap = el ? { el, x: t.clientX, y: t.clientY, at: Date.now(), taken: false } : null; }, { passive: true });
+  let tap = null, rolled = 0; document.addEventListener("scroll", () => { rolled = Date.now(); if (tap) tap.rolled = true; }, { capture: true, passive: true });
+  document.addEventListener("touchstart", e => { const t = e.touches[0], el = e.touches.length === 1 && e.target.closest("button,a,label"); tap = el ? { el, x: t.clientX, y: t.clientY, at: Date.now(), taken: el.matches("button"), rolled: Date.now() - rolled < 120 } : null; }, { passive: true });
   document.addEventListener("touchmove", e => { if (!tap) return; const t = e.touches[0]; if (Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 14) tap = null; else if (e.defaultPrevented) tap.taken = true; }, { passive: true });
   document.addEventListener("touchcancel", () => { tap = null; });
   document.addEventListener("touchend", e => {
-    const t = tap; tap = null; if (!t?.taken || !e.cancelable || e.defaultPrevented || $("#hold") || !t.el.isConnected || t.el.disabled || Date.now() - t.at > (t.el.closest(".cd") ? 400 : 800)) return;
-    e.preventDefault(); t.el.click();   // the phone makes no tap of its own then, so it never counts twice
+    const t = tap; tap = null; if (!t?.taken || t.rolled || !e.cancelable || e.defaultPrevented || $("#hold") || !t.el.isConnected || t.el.disabled || Date.now() - t.at > (t.el.closest(".cd") ? 400 : 800)) return;
+    e.preventDefault(); const f = document.activeElement; if (f !== t.el && f?.matches("input,textarea,select")) f.blur();   // as a tap does: what was typed is kept first
+    if (t.el.isConnected) t.el.click();   // the phone makes no tap of its own then, so it never counts twice
   }, { passive: false });
 }
 
