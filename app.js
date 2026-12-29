@@ -306,10 +306,14 @@ $("#picks").onclick = async e => {
   if (!yes) delete cd.cover;
   try { await put(cd); toast(yes ? `${s.title} is on your wishlist` : `${s.title} won't be suggested`, () => drop(cd).then(() => { finder.putBack(before); draw(); }).catch(() => {})); covers(); findMore(); if (yes) complete(cd.id); } catch {}
 };
+const UNDO = 5000;   // how long a message, and its Undo button, stays
 function toast(text, undo) {
-  const t = $("#toast"); t.firstElementChild.textContent = text; t.lastElementChild.hidden = !undo;
-  t.lastElementChild.onclick = () => { t.hidden = true; undo?.(); };
-  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 5000);
+  const t = $("#toast"), b = $("#toast button"), bar = $("#toast i"); t.firstElementChild.textContent = text; b.hidden = !undo;
+  clearTimeout(toastTimer); bar.getAnimations().forEach(a => a.cancel()); const hide = () => { t.hidden = true; }; b.onclick = () => { hide(); undo?.(); };
+  t.hidden = false; if (!undo) return toastTimer = setTimeout(hide, UNDO);
+  // The bar is the clock itself, so it is empty at the very moment that Undo goes away. It waits while a finger is on the button.
+  const left = bar.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: UNDO, easing: still() ? "steps(5)" : "linear", fill: "forwards" }); left.onfinish = hide;
+  b.onpointerdown = () => left.pause(); b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (left.playState === "paused") left.play(); };
 }
 
 // ---------- sheets ----------
