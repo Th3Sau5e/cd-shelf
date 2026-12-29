@@ -922,8 +922,9 @@ const forget = (cd, t) => { const { plays, ...rest } = newest(cd), left = (plays
 // The listen that is going on: which CD, when it began, since when it runs (0 while paused) and for how long it ran before that.
 // It is kept on this phone, so it goes on when the app is closed. The app cannot hear the CD: it only counts the time.
 let on = null; try { on = JSON.parse(localStorage.getItem("cd-shelf-now")); } catch {}
-const keepOn = next => { on = next; try { next ? localStorage.setItem("cd-shelf-now", JSON.stringify(next)) : localStorage.removeItem("cd-shelf-now"); } catch {} showPlaying(); };
-const ran = () => on.ran + (on.run ? Math.max(0, Date.now() - on.run) : 0), onNow = () => on && items.find(x => x.id === on.id && x.status === "own");
+let scrub = null;   // where a finger is holding a slider, until it lets go
+const keepOn = next => { on = next; scrub = null; try { next ? localStorage.setItem("cd-shelf-now", JSON.stringify(next)) : localStorage.removeItem("cd-shelf-now"); } catch {} showPlaying(); };
+const ran = () => (scrub !== null && !$("#shade").hidden && $("#sheet .held") ? scrub : null) ?? on.ran + (on.run ? Math.max(0, Date.now() - on.run) : 0), onNow = () => on && items.find(x => x.id === on.id && x.status === "own");
 const lengthOf = cd => { const l = (discsOf(cd) || []).flat(); return l.length && l.every(x => x[1]) ? l.reduce((t, x) => t + x[1], 0) * 1000 : 0; };
 const KEY = { pause: `<path d="M5 3h4v16H5zM13 3h4v16h-4z"/>`, play: `<path d="M5 2.5l14 8.5-14 8.5z"/>`, stop: `<rect x="4" y="4" width="14" height="14" rx="2"/>`, next: `<path d="M3 3.5L13.5 11 3 18.5zM15 3.5h3.5v15H15z"/>`, back: `<path d="M19 3.5L8.5 11 19 18.5zM3.5 3.5H7v15H3.5z"/>` }, keyIcon = k => `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${KEY[k]}</svg>`;
 const pauseOn = () => on && keepOn(on.run ? { ...on, ran: ran(), run: 0, seen: Date.now() } : { ...on, run: Date.now() });
@@ -932,6 +933,25 @@ function songNow(cd) {
   if (!lengthOf(cd)) return null; const l = discsOf(cd).flat(), t = ran(); let at = 0, n = 0;
   while (n < l.length - 1 && t >= at + l[n][1] * 1000) at += l[n++][1] * 1000;
   return { n, of: l.length, title: l[n][0], at, end: at + l[n][1] * 1000 };
+}
+const mmss = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+// Two sliders in Now playing. "to" gives the time in the album for a place on the slider, from 0 to 1; it takes effect when the finger lets go.
+function slider(el, to, step) {
+  const move = e => { const r = el.getBoundingClientRect(); scrub = to(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); showPlaying(); };
+  const end = keep => { if (!el.classList.contains("held")) return; el.classList.remove("held"); const t = scrub; scrub = null; if (keep && on && t !== null) keepOn({ ...on, ran: t, run: on.run ? Date.now() : 0 }); else showPlaying(); };
+  el.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });   // sideways or not, this never pulls the page down
+  el.onpointerdown = e => { if (!on || e.button || el.classList.contains("held")) return; el.setPointerCapture(e.pointerId); el.classList.add("held"); move(e); };
+  el.onpointermove = e => { if (el.classList.contains("held") && on) move(e); };
+  el.onpointerup = () => end(true); el.onpointercancel = el.onlostpointercapture = () => end(false);
+  el.onkeydown = e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d && on) { e.preventDefault(); step(d); } };
+}
+function sliders(cd) {
+  const song = $("#sheet .slide-song"), album = $("#sheet .slide-album"); if (!song) return;
+  const l = discsOf(cd).flat(), all = lengthOf(cd), begins = []; l.reduce((t, x) => (begins.push(t), t + x[1] * 1000), 0);
+  let mine = null;   // the song that was playing when it was touched: the slider stays inside it
+  song.addEventListener("pointerdown", () => { mine = songNow(cd); }, true);
+  slider(song, k => mine.at + Math.min(k * (mine.end - mine.at), mine.end - mine.at - 500), d => { const s = songNow(cd); keepOn({ ...on, ran: Math.max(s.at, Math.min(s.end - 500, ran() + d * 5000)), run: on.run ? Date.now() : 0 }); });
+  slider(album, k => { let n = 0; while (n < l.length - 1 && k * all >= begins[n + 1]) n++; return begins[n]; }, skip);   // lands at the beginning of a song, as the CD player does
 }
 // to the next song, or back: to the start of this one, or to the one before when this one has only just begun
 function skip(way) {
@@ -982,15 +1002,20 @@ function showPlaying() {
     bar.querySelector(".open").onclick = () => nowPlaying(onNow()); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = stopOn; if (song) bar.querySelector("[data-key=next]").onclick = () => skip(1);
   }
   const label = `Now playing: ${song ? song.title + ", from " : ""}${cd.title} by ${cd.artist}. Open`, o = bar.querySelector(".open"); if (o.getAttribute("aria-label") !== label) o.setAttribute("aria-label", label);
-  write(bar.querySelector("b"), song ? song.title : cd.title); write(bar.querySelector("small"), song ? `${on.run ? "" : "Paused, "}${cd.title}, song ${song.n + 1} of ${song.of}` : `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`);
+  write(bar.querySelector("b"), song ? song.title : cd.title); write(bar.querySelector("small"), song ? `${on.run ? "" : "Paused, "}${mmss(ran() - song.at)} / ${mmss(song.end - song.at)}, ${cd.title}` : `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`);
   for (const box of [bar, view]) if (box) {
     box.classList.toggle("paused", !on.run); const b = box.querySelector("[data-key=pause]"), k = on.run ? "pause" : "play", far = box.querySelector(".far");
     if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
-    far.hidden = !p.all; far.firstElementChild.style.transform = `scaleX(${p.k.toFixed(4)})`;
+    far.hidden = !p.all || box === view; far.firstElementChild.style.transform = `scaleX(${p.k.toFixed(4)})`;
   }
-  if (view) { write($("#gone"), p.words); write($("#song"), song ? `${song.n + 1}. ${song.title}` : ""); }
+  if (!view) return;
+  write($("#gone"), song ? `Song ${song.n + 1} of ${song.of}, ${p.words.toLowerCase()}` : p.words); write($("#song"), song ? song.title : ""); const sl = view.querySelector(".slide-song"); if (!song || !sl) return;
+  const t = ran() - song.at, long = song.end - song.at, k = Math.min(1, t / long); write($("#t-now"), mmss(t)); write($("#t-all"), mmss(long));
+  sl.children[1].style.transform = `scaleX(${k.toFixed(4)})`; sl.children[2].style.left = (k * 100).toFixed(2) + "%"; sl.setAttribute("aria-valuemax", Math.round(long / 1000)); sl.setAttribute("aria-valuenow", Math.floor(t / 1000)); sl.setAttribute("aria-valuetext", `${mmss(t)} of ${mmss(long)}`);
+  const al = view.querySelector(".slide-album"); al.setAttribute("aria-valuenow", song.n + 1); al.setAttribute("aria-valuetext", `${song.n + 1}. ${song.title}`);
+  [...al.children].forEach((x, i) => { const v = `scaleX(${i < song.n ? 1 : i > song.n ? 0 : k.toFixed(3)})`; if (x.firstElementChild.style.transform !== v) x.firstElementChild.style.transform = v; });
 }
-setInterval(() => { if (on && !document.hidden) showPlaying(); }, 1000);
+setInterval(() => { if (on && !document.hidden) showPlaying(); }, 500);
 document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
 function nowPlaying(cd) {
   const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
@@ -999,8 +1024,8 @@ function nowPlaying(cd) {
     if (!again) saved = put({ ...was, plays: [...played(was), at] });
   }
   const at = on.at; sheet = { kind: "playing" }; const me = sheet;
-  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="song" id="song"></p><div class="far" aria-hidden="true"><i></i></div><p class="by" id="gone"></p><div class="keys">${songNow(was) ? `<button class="alt" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="alt" data-key="pause"></button>${songNow(was) ? `<button class="alt" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="alt" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
-  booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on);
+  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="song" id="song"></p>${songNow(was) ? `<div class="track-time"><div class="slide-song" role="slider" tabindex="0" aria-label="Place in the song" aria-valuemin="0"><u></u><i></i><em></em></div><span id="t-now"></span><span id="t-all"></span></div><div class="slide-album" role="slider" tabindex="0" aria-label="Song on the album" aria-valuemin="1" aria-valuemax="${songNow(was).of}">${discsOf(was).flat().map(x => `<s style="flex-grow:${x[1]}"><i></i></s>`).join("")}</div>` : ""}<div class="far" aria-hidden="true" hidden><i></i></div><p class="tip" id="gone"></p><div class="keys">${songNow(was) ? `<button class="alt" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="alt" data-key="pause"></button>${songNow(was) ? `<button class="alt" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="alt" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
+  booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on); sliders(was);
   $("#sheet [data-key=pause]").onclick = pauseOn; $("#sheet [data-key=stop]").onclick = stopOn; for (const [k, way] of [["next", 1], ["back", -1]]) { const b = $(`#sheet [data-key=${k}]`); if (b) b.onclick = () => skip(way); }
   if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
   saved.then(() => { if (sheet === me) $("#since").textContent = `Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`; }).catch(() => { if (on?.at === at) keepOn(null); if (sheet === me) leave(); });
