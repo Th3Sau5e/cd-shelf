@@ -53,7 +53,7 @@ const picture = d => { if (!d) return d; if (!blobs.has(d)) { const [head, body]
 async function connect() {
   try {
     const [cds, albums, sug] = await Promise.all([store.list(), store.extra("albums"), store.extra("suggestions")]);
-    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; await finder.load(sug); ready = true; draw();
+    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; await finder.load(sug); ready = true; draw(); if (ear.waiting() && !sheet) songSheet();   // the phone may have closed the app while Shazam was listening
   } catch { $("#note").textContent = "Your CDs could not be opened. Close the app and open it again."; $("#note").hidden = false; }
 }
 // ---------- backup ----------
@@ -1035,6 +1035,63 @@ function showPlaying() {
   [...al.children].forEach((x, i) => { const v = `scaleX(${i < song.n ? 1 : i > song.n ? 0 : k.toFixed(3)})`; if (x.firstElementChild.style.transform !== v) x.firstElementChild.style.transform = v; });
 }
 setInterval(() => { if (on && (!document.hidden || lock.live())) showPlaying(); }, 500);
+
+// ---------- finding the CD of a song that is playing ----------
+// A web page may not use the phone's Shazam itself, but it can start a shortcut that does. The shortcut "CD Shelf" lets Shazam listen and
+// copies the title and the artist, one under the other; the app reads them after a tap, because a phone lets no page look at what was copied by itself.
+const ear = {
+  get: () => { try { return JSON.parse(localStorage.getItem("cd-shelf-ear")) || {}; } catch { return {}; } },   // set: the shortcut was added; since: it was started and its answer is still to come
+  put: v => { try { localStorage.setItem("cd-shelf-ear", JSON.stringify({ ...ear.get(), ...v })); } catch {} },
+  waiting: () => Date.now() - (ear.get().since || 0) < 6e5,
+};
+const goTo = url => { const a = document.createElement("a"); a.href = url; document.body.append(a); a.click(); a.remove(); };
+function hearIt() {
+  const back = encodeURIComponent("webapp://" + location.host + location.pathname);   // brings the app back by itself where the phone can do that
+  ear.put({ set: true, since: Date.now() }); songSheet(); goTo(`shortcuts://x-callback-url/run-shortcut?name=CD%20Shelf&x-success=${back}&x-cancel=${back}`);
+}
+// what was copied: the title and the artist on two lines, or "Title by Artist"; null when it does not look like a song
+function heardAs(text) {
+  const l = String(text || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean); if (!l.length || l.length > 4 || l[0].length > 200 || /^\w+:\/\//.test(l[0])) return null;
+  if (l[1] && !/^\w+:\/\//.test(l[1])) return { title: l[0], artist: l[1] };
+  const m = l[0].match(/^(.+)\s(?:by|[-–—])\s(.+)$/i); return m ? { title: m[1], artist: m[2] } : null;
+}
+const EAR = () => `<span class="ear" aria-hidden="true">${$("#listen").innerHTML}</span>`;
+const typedSong = v => `<form id="songform" class="wish"><h3>Or type the song</h3><label>Song<input id="s-title" required maxlength="150" autocomplete="off" value="${esc(v?.title)}"></label><label>Artist<input id="s-artist" required maxlength="150" autocomplete="off" value="${esc(v?.artist)}"></label><button class="alt">Find the CD</button></form>`;
+const bindSong = () => { $("#songform").onsubmit = e => { e.preventDefault(); findSong({ title: $("#s-title").value.trim(), artist: $("#s-artist").value.trim() }); }; };
+function songSheet(setup = !ear.get().set, say = "") {
+  const me = sheet = { kind: "song", stop: () => ear.put({ since: 0 }) };
+  if (setup) {
+    open(bar("What song is this?") + `<div class="body">${EAR()}<p class="say">Your iPhone's Shazam can listen to the music around you, for free. CD Shelf then opens the CD that the song is on. Set it up once, in the Shortcuts app:</p><ol class="steps"><li>Open <b>Shortcuts</b> with the button below. An empty shortcut appears.</li><li>Tap the search field, type <b>Shazam</b> and tap <b>Shazam It</b>. On some iPhones it is called <b>Recognize Music</b>.</li><li>Search for <b>Text</b> and tap <b>Text</b>. Tap inside its box, and above the keyboard tap <b>Shazam Media</b>. Press return on the keyboard and tap <b>Shazam Media</b> once more, so there are two, one under the other.</li><li>Tap the first one and choose <b>Title</b>. Tap the second one and choose <b>Artist</b>.</li><li>Search for <b>Copy</b> and tap <b>Copy to Clipboard</b>.</li><li>Tap the name at the top, choose <b>Rename</b>, type <b>CD Shelf</b> and tap Done.</li></ol><button class="big" id="s-open">Open Shortcuts</button><button class="alt" id="s-try">I added it, try it now</button>${typedSong()}</div>`);
+    $("#s-open").onclick = () => goTo("shortcuts://create-shortcut"); $("#s-try").onclick = hearIt;
+  } else {
+    const wait = ear.waiting();
+    open(bar("What song is this?") + `<div class="body">${EAR()}<p class="say" id="s-say" role="status">${esc(say) || (wait ? "When Shazam has found the song, come back here and tap the button. If your iPhone asks, tap Paste." : "Let Shazam listen to the music around you.")}</p><button class="${wait ? "big" : "alt"}" id="s-read">Show me the CD</button><button class="${wait ? "alt" : "big"}" id="s-again">${wait ? "Listen again" : "Listen"}</button>${typedSong()}<button class="link more" id="s-help">How to set up the shortcut</button></div>`);
+    $("#s-again").onclick = hearIt; $("#s-help").onclick = () => songSheet(true);
+    $("#s-read").onclick = async () => {
+      let text; try { text = await navigator.clipboard.readText(); } catch { if (sheet === me) $("#s-say").textContent = "The song could not be read. Tap the button again and then tap Paste, or type the song below."; return; }
+      if (sheet !== me) return; const s = heardAs(text); if (!s) { $("#s-say").textContent = "There is no song to read yet. Tap Listen again, or check the shortcut: it should copy the title and the artist, one under the other."; return; }
+      findSong(s);
+    };
+  }
+  bindSong(); $("#sheet [data-close]").focus({ preventScroll: true });
+}
+async function findSong(s) {
+  const me = sheet = { kind: "song" }, here = () => sheet === me; ear.put({ since: 0 });
+  const show = html => { open(bar("What song is this?") + `<div class="body"><p class="say heard"><b>${esc(s.title)}</b>${esc(s.artist)}</p>${html}<button class="alt" id="s-more">Find another song</button></div>`); $("#s-more").onclick = () => songSheet(false); };
+  const alike = (a, b) => same(a, b) || music.flat(a.title) !== "" && music.flat(a.title) === music.flat(b.title) && music.byThem(a.artist, b.artist);
+  const has = cd => music.byThem(cd.artist, s.artist) && (discsOf(cd) || []).flat().some(x => music.sameSong(x[0], s.title));
+  const go = cd => { const mine = kept().find(x => x.id === cd.id); close(); detail(mine || { ...cd, sample: true }); toast(`${s.title} is on this CD${!mine ? "" : mine.status === "own" ? ", and you own it" : ", and it is on your wishlist"}`); };
+  const choose = (l, title) => { show(`<h3>${title}</h3>${l.map((c, i) => { const mine = kept().find(x => x.id === c.id); return `<div class="row">${c.mbid && !mine && !cover(c) ? `<span class="art" data-song="${i}"><img src="${esc(music.thumb(c.mbid))}" alt="" loading="lazy"></span>` : art(c)}<div><b>${esc(c.title)}</b><span>${esc([c.artist, c.year].filter(Boolean).join(", "))}</span></div><button class="pill" data-n="${i}" aria-label="Open ${esc(c.title)}">${mine ? (mine.status === "own" ? "Owned" : "Wanted") : "Open"}</button></div>`; }).join("")}`); $("#sheet .body").onclick = e => { const b = e.target.closest("[data-n]"); if (b) go(l[b.dataset.n]); }; $("#sheet .body").querySelectorAll("[data-song] img").forEach(x => { const c = l[x.parentElement.dataset.song]; x.addEventListener("error", e => { e.stopPropagation(); x.parentElement.outerHTML = art(c); }); }); };
+  // your own CDs first, then your wishlist: neither needs the internet
+  for (const st of ["own", "want"]) { const l = items.filter(x => x.status === st && has(x)); if (l.length === 1) return go(l[0]); if (l.length) return choose(l, st === "own" ? "It is on these CDs of yours" : "It is on these CDs you want"); }
+  show(`<p class="note" role="status" style="margin:0">Looking for the CD…</p>`);
+  let l; try { l = await music.song(s, here); } catch { if (here()) { show(`<p class="say">The search did not work. Check your connection and try again.</p><button class="big" id="s-retry">Try again</button>`); $("#s-retry").onclick = () => findSong(s); } return; }
+  if (!here()) return;
+  const known = l.map(c => kept().find(x => alike(x, c)) || CATALOG.find(x => alike(x, c)) || { ...c, id: "sug-" + norm(c.artist + c.title) }), mine = known.find(c => kept().some(x => x.id === c.id && x.status === "own")) || known.find(c => kept().some(x => x.id === c.id));
+  if (mine) return go(mine); if (known.length === 1) return go(known[0]); if (known.length) return choose(known, "It is on these CDs");
+  show(`<p class="say">No CD with this song was found. It may only be out as a single.</p><button class="big" id="s-name">Search by artist</button>`); $("#s-name").onclick = () => addSheet(s.artist, "want");
+}
+$("#listen").onclick = () => { if (!ready) return; ear.get().set ? ear.waiting() ? songSheet() : hearIt() : songSheet(true); };
 
 // ---------- the lock screen (a trial, off until it is turned on in Settings) ----------
 // A phone shows the song and its buttons only for an app that plays sound, and it puts the app to sleep otherwise. The CD plays elsewhere,

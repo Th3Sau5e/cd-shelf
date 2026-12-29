@@ -107,6 +107,29 @@ const music = (() => {
     const cd = r => (r.media || []).some(m => /CD/.test(m.format)), r = l.sort((a, b) => cd(b) - cd(a) || (b.status === "Official") - (a.status === "Official") || (a.date || "9").localeCompare(b.date || "9"))[0];
     return r?.["release-group"] ? { ...group({ ...r, id: r["release-group"].id, "first-release-date": r.date }), release: r.id, place: r.country, thumb: undefined } : null;
   }
+  // which albums a song is on, the most common one first. "Bad Guy (Live)" or "3D (feat. Jack Harlow)" count as the plain title
+  const plain = t => flat(t.replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\s[-–—]\s.*$/, " ").replace(/\b(feat|ft|featuring)\b\.?.*$/i, " ")) || flat(t);
+  const people = a => a.split(/\s*(?:,|&|\+|;|\/| x | and | with |\bfeat\b\.?|\bft\b\.?|\bfeaturing\b)\s*/i).map(flat).filter(Boolean);
+  const byThem = (a, b) => { const x = flat(a), y = flat(b); return !!x && !!y && (x === y || people(a).some(p => p === y) || people(b).some(p => p === x) || people(a).some(p => people(b).includes(p))); };
+  const sameSong = (a, b) => plain(a) === plain(b);
+  async function song({ title, artist }, wanted) {
+    const clean = t => t.replace(/["\\]/g, " ").trim(), short = clean(title.replace(/\(.*?\)|\[.*?\]/g, " ").replace(/\s[-–—]\s.*$/, " ").replace(/\b(feat|ft|featuring)\b\.?.*$/i, " ")) || clean(title);
+    const first = clean(artist.split(/\s*(?:,|&|;| feat\.? | ft\.? )\s*/i)[0] || artist);
+    const l = (await ask("recording?limit=100&query=" + encodeURIComponent(`recording:"${short}"${first ? ` AND artist:"${first}"` : ""} AND status:official AND primarytype:(album OR ep)`), wanted)).recordings || [];
+    const all = new Map();
+    for (const r of l) {
+      const by = (r["artist-credit"] || []).map(a => a.name + (a.joinphrase || "")).join(""); if (!sameSong(r.title, title) || artist && !byThem(by, artist)) continue;
+      for (const x of r.releases || []) {
+        const g = x["release-group"], own = (x["artist-credit"] || []).map(a => a.name + (a.joinphrase || "")).join(""); if (!g?.id) continue;
+        const side = !!g["secondary-types"]?.length || !!own && !!artist && !byThem(own, artist), year = +(x.date || "").slice(0, 4) || 9999, was = all.get(g.id);
+        if (was) { was.n++; was.year = Math.min(was.year, year); } else all.set(g.id, { mbid: g.id, title: g.title, artist: own || r["artist-credit"]?.[0]?.name || artist, year, n: 1, side, ep: g["primary-type"] !== "Album" });
+      }
+    }
+    // compilations, live albums and soundtracks only when it is on nothing else
+    let found = [...all.values()]; if (found.some(x => !x.side)) found = found.filter(x => !x.side); if (found.some(x => !x.ep)) found = found.filter(x => !x.ep);
+    const most = Math.max(0, ...found.map(x => x.n));
+    return found.filter(x => x.n >= most / 10).sort((a, b) => a.ep - b.ep || b.n - a.n || a.year - b.year).slice(0, 6).map(({ n, side, ep, ...x }) => ({ ...x, year: x.year === 9999 ? "" : x.year }));
+  }
   const edition = id => "https://coverartarchive.org/release/" + id + "/front-250";
   // songs, genres and cover of one edition; the album's own cover when the edition has none
   async function version({ release, mbid }) {
@@ -116,5 +139,5 @@ const music = (() => {
     return { ...(tracks.length ? { tracks } : {}), ...(genres.length ? { genres } : {}), ...(cover ? { cover } : {}) };
   }
   const thumb = id => CAA + id + "/front-250", small = async id => { const r = await fetch(thumb(id)); return r.ok ? toText(await r.blob()) : ""; };
-  return { search, editions, album, spotify, artist, albumsBy, small, thumb, flat, barcode, edition, version };
+  return { search, editions, album, spotify, artist, albumsBy, small, thumb, flat, barcode, edition, version, song, sameSong, byThem };
 })();

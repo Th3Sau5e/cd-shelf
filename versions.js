@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.28", "2026-12-29", "Find the CD of a song that is playing, with your iPhone's Shazam: the microphone at the top"],
   ["1.27.1", "2026-12-29", "Fixed: a square around the Close button"],
   ["1.27", "2026-12-29", "Trial: the song on the lock screen while you listen, with pause, skip and back. Turn it on in Settings"],
   ["1.26.2", "2026-12-29", "Fixed: tabs in Stats missed quick taps while a list was still appearing"],
