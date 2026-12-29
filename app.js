@@ -330,9 +330,18 @@ function sink(y = 0) {
   const all = [box.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${h}px)` }], o), shade.animate([{}, clear], o)]; shade.style.pointerEvents = "none";
   all[0].finished.catch(() => {}).then(() => { if (sheet === me) close(); box.style.transform = shade.style.background = shade.style.pointerEvents = ""; all.forEach(a => a.cancel()); });
 }
+// The phone's keyboard covers the bottom of the page without making it smaller: sheets get that much more room to scroll,
+// so that the last results can be reached. When it goes away, the page goes back to where it was.
+{
+  const v = window.visualViewport; let was = 0;
+  const fit = () => { const k = Math.max(0, Math.round(innerHeight - v.height)), open = k > 120 ? k : 0; if (open === was) return; document.documentElement.style.setProperty("--keys", open + "px"); if (!open) scrollTo(0, 0); was = open; };
+  v?.addEventListener("resize", fit);
+}
 // pulling a sheet down closes it, unless what is in it can still be scrolled up
 {
-  const box = $("#sheet"); let from = null, held = false, y = 0, path = [];   // path: where the finger was in the last tenth of a second, for its speed
+  const box = $("#sheet"), typing = () => document.activeElement?.matches("textarea,input:not([type=file],[type=color],[type=checkbox])"); let rolled = 0;
+  box.addEventListener("scroll", () => { rolled = Date.now(); }, { capture: true, passive: true });
+  let from = null, held = false, y = 0, path = [];   // path: where the finger was in the last tenth of a second, for its speed
   const end = done => {
     if (!from) return; const now = performance.now(), last = path.filter(p => now - p[0] < 100), quick = y > 30 && last.length > 1 && (y - last[0][1]) / (now - last[0][0]) > .4; from = null; if (!held) return; held = false;
     if (done && (quick || y > Math.min(150, box.offsetHeight * .25))) return sink(y);
@@ -341,7 +350,10 @@ function sink(y = 0) {
   box.addEventListener("touchstart", e => {
     if (e.touches.length > 1) return end(false);
     const t = e.touches[0], body = box.querySelector(".body"); held = false; y = 0; path = [[performance.now(), 0]];
-    from = leaving || sheet?.kind === "closing" || body?.contains(e.target) && body.scrollTop > 0 || e.target === document.activeElement && e.target.matches("input,textarea") ? null : { x: t.clientX, y: t.clientY };
+    // Where you search or type, only the top of the sheet pulls it down, so that looking through the results never closes it.
+    // Elsewhere it has to be at its top, and not still rolling from the swipe before, or with the keyboard open.
+    const grip = e.target.closest(".bar,.body>.seg"), search = sheet?.kind === "add" || sheet?.kind === "form", busy = body?.contains(e.target) && (body.scrollTop > 0 || Date.now() - rolled < 350 || typing());
+    from = leaving || sheet?.kind === "closing" || !grip && (search || busy) || e.target.matches("input,textarea") && typing() ? null : { x: t.clientX, y: t.clientY };
     for (const k of ["touchend", "touchcancel"]) e.target.addEventListener(k, () => { if (!e.target.isConnected) end(false); }, { once: true });
   }, { passive: true });
   box.addEventListener("touchmove", e => {
@@ -402,7 +414,8 @@ function addSheet(q = "", status = goal()) {
     b.disabled = true; b.textContent = st === "own" ? "Owned" : "Wanted";
     try { await put(cd); toast(`Added ${cd.title}`, () => drop(cd).then(() => sheet?.kind === "add" && list()).catch(() => {})); } catch { if (sheet?.kind === "add") list(); }
   };
-  $("#cat").focus();
+  // not on a phone: its keyboard would open while the sheet is still coming up, and the phone would move the whole page down to follow it
+  (matchMedia("(pointer:fine)").matches ? $("#cat") : $("#sheet [data-close]")).focus({ preventScroll: true });
 }
 function formSheet(v = {}, status = goal()) {
   sheet = { kind: "form", status };
