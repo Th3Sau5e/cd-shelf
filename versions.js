@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.26.1", "2026-12-29", "Fixed: buttons in Stats and other sheets sometimes did not respond to a tap"],
   ["1.26", "2026-12-29", "A back button in the listening bar"],
   ["1.25", "2026-12-29", "Now playing shows the time of the song, with a slider to drag", "Drag along the album's line to jump to another song"],
   ["1.24", "2026-12-29", "The listening bar shows the song you are probably on, with buttons to skip", "When an album ends, a small message asks for your stars", "Filters for your collection: decade, genre, stars, and played or not"],

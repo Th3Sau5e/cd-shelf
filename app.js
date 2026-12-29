@@ -418,6 +418,19 @@ async function remind() {
 setInterval(remind, 1500);
 for (const [k, v] of [["touchstart", true], ["touchend", false], ["touchcancel", false]]) document.addEventListener(k, e => { finger = v || e.touches.length > 0; }, { capture: true, passive: true });
 
+// A finger that taps a button often moves a few pixels. When a pull or a swipe takes hold of that small move, the phone no longer makes
+// a tap of it: the button lights up and nothing happens. So a touch that ends about where it began still counts as a tap.
+{
+  let tap = null;
+  document.addEventListener("touchstart", e => { const t = e.touches[0], el = e.touches.length === 1 && e.target.closest("button,a,label"); tap = el ? { el, x: t.clientX, y: t.clientY, at: Date.now(), taken: false } : null; }, { passive: true });
+  document.addEventListener("touchmove", e => { if (!tap) return; const t = e.touches[0]; if (Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 14) tap = null; else if (e.defaultPrevented) tap.taken = true; }, { passive: true });
+  document.addEventListener("touchcancel", () => { tap = null; });
+  document.addEventListener("touchend", e => {
+    const t = tap; tap = null; if (!t?.taken || !e.cancelable || e.defaultPrevented || $("#hold") || !t.el.isConnected || t.el.disabled || Date.now() - t.at > (t.el.closest(".cd") ? 400 : 800)) return;
+    e.preventDefault(); t.el.click();   // the phone makes no tap of its own then, so it never counts twice
+  }, { passive: false });
+}
+
 // ---------- sheets ----------
 let opener = null;
 function open(html, fit) {
