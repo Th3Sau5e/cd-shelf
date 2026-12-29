@@ -87,15 +87,15 @@ async function settingsSheet() {
   $("#sheet").querySelectorAll("[data-own]").forEach(b => b.onclick = () => chosen(setOwn({ style: b.dataset.own })));
   $("#restore").onchange = async e => {
     const f = e.target.files[0]; if (!f) return; $("#bnote").textContent = "Restoring…";
-    try { const n = await store.restore(await f.text()); await connect(); close(); toast(`Restored ${n} CD${n === 1 ? "" : "s"}`); } catch (x) { $("#bnote").textContent = x.friendly || "That did not work. Please try again."; }
+    try { const text = await f.text(); e.target.value = ""; const n = await store.restore(text); await connect(); close(); toast(`Restored ${n} CD${n === 1 ? "" : "s"}`); } catch (x) { $("#bnote").textContent = x.friendly || "That did not work. Please try again."; }
   };
   const btn = $("#save");
   try {
     // made ready first: the phone only opens its save menu straight after a tap
-    const file = new File([await store.backup()], `cd-shelf-backup-${new Date().toLocaleDateString("en-CA")}.json`, { type: "application/json" });
+    const text = await store.backup(), make = () => new File([text()], `cd-shelf-backup-${new Date().toLocaleDateString("en-CA")}.json`, { type: "application/json" });
     if (!btn.isConnected) return; btn.disabled = false; btn.textContent = "Save a backup";
     btn.onclick = async () => {
-      if (iphone && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (x) { if (x.name !== "AbortError") $("#bnote").textContent = "The backup could not be saved. Please try again."; } return; }
+      const file = make(); if (iphone && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (x) { if (x.name !== "AbortError") $("#bnote").textContent = "The backup could not be saved. Please try again."; } return; }
       const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     };
   } catch { if (btn.isConnected) btn.textContent = "The backup could not be made"; }
@@ -201,7 +201,7 @@ async function paintSpines() {
   const late = all.filter(([el, cd, src]) => { const k = src || cd.id; if (!src && !spineInks.has(k)) { const [a] = INKS[inkOf(cd) % 8], [r, g, b] = [1, 3, 5].map(n => parseInt(a.slice(n, n + 2), 16)); spineInks.set(k, [a, r * .3 + g * .59 + b * .11 > 140 ? "#17131c" : "#fff"]); } if (spineInks.has(k)) dress(el, k); return !spineInks.has(k); });
   for (let i = 0; i < late.length; i += 6) {
     if (!late[i][0].isConnected) return;   // drawn again meanwhile
-    await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) { spineInks.set(src, spineOf(t)); dress(el, src); } } catch {} }));
+    await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) { tints.set(src, t); spineInks.set(src, spineOf(t)); dress(el, src); } } catch {} }));
   }
 }
 function draw() {
@@ -239,7 +239,7 @@ let picked = [], kind = "gap";   // the tab that is open: "gap" for artists you 
 const names = l => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " and " + l.at(-1);
 function drawPicks() {
   const own = kept().filter(x => x.status === "own"), no = items.filter(x => x.status === "no");
-  const mineBy = a => own.filter(x => norm(x.artist) === norm(a));
+  const mineBy = a => own.filter(x => norm(x.artist) === norm(a) || music.flat(a) !== "" && music.flat(x.artist) === music.flat(a));   // also with another kind of apostrophe
   picked = finder.page(items, kind).map(s => ({ ...s, gap: kind === "gap", has: s.from.flatMap(mineBy) }));
   const row = s => { const by = [...new Set(s.has.map(x => x.artist))], i = picked.indexOf(s);
     const own = by.length > 1 ? `CDs by ${names(by)}` : `${s.has.length} ${by[0]} CD${s.has.length > 1 ? "s" : ""}`;
@@ -324,7 +324,7 @@ const RISE = { duration: 420, easing: "cubic-bezier(.2,.85,.25,1)" };
 // leaving a sheet: it goes back down, from where the finger let go of it
 const leave = () => sheet?.kind === "closing" ? undefined : sheet?.leave ? sheet.leave() : sink();
 function sink(y = 0) {
-  const box = $("#sheet"), shade = $("#shade"), me = { kind: "closing" }; sheet?.stop?.(); sheet = me;
+  const box = $("#sheet"), shade = $("#shade"), me = { kind: "closing" }; sheet?.stop?.(); sheet = me; landed();
   if (still()) { box.style.transform = shade.style.background = ""; return close(); }
   const h = box.offsetHeight, o = { duration: Math.max(130, 260 * (1 - y / h)), easing: "ease-in", fill: "forwards" };
   const all = [box.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${h}px)` }], o), shade.animate([{}, clear], o)]; shade.style.pointerEvents = "none";
@@ -367,12 +367,15 @@ function sink(y = 0) {
   box.addEventListener("touchend", () => end(true)); box.addEventListener("touchcancel", () => end(false));
 }
 function close() { $("#player")?.remove();   // stops the music
-  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; land(); (opener?.isConnected ? opener : $("#add")).focus(); }
+  landed();
+  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; land(); (opener?.isConnected ? opener : $("#add")).focus({ preventScroll: true }); }
 const bar = t => `<div class="bar"><h2 id="sh">${t}</h2><button class="link" data-close>Close</button></div>`;
 const seg = s => `<div class="seg" role="group" aria-label="Which list"><button type="button" data-st="own" aria-pressed="${s === "own"}">I own it</button><button type="button" data-st="want" aria-pressed="${s === "want"}">I want it</button></div>`;
 function bindSeg(after) {
   $("#sheet").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { sheet.status = b.dataset.st; $("#sheet").querySelectorAll("[data-st]").forEach(x => x.setAttribute("aria-pressed", x === b)); after?.(); });
 }
+// goes to the list a CD was just put on, without a search that could hide it
+const showList = to => { tab = to; visit = null; $("#find").value = ""; };
 const goal = () => tab === "own" ? "own" : "want";
 function addSheet(q = "", status = goal()) {
   sheet = { kind: "add", status, q };
@@ -438,7 +441,7 @@ function formSheet(v = {}, status = goal()) {
     if (!cd.title || !cd.artist) { err.textContent = "Add both an album title and an artist."; return; }
     if (kept().some(x => same(x, cd))) { err.textContent = "That CD is already on one of your lists."; return; }
     btn.disabled = true; btn.textContent = "Adding…";
-    try { const f = $("#f-photo").files[0]; if (f) Object.assign(cd, await photo(f)); await put(cd); tab = cd.status; close(); draw(); toast(`Added ${cd.title}`, () => drop(cd).catch(() => {})); }
+    try { const f = $("#f-photo").files[0]; if (f) Object.assign(cd, await photo(f)); await put(cd); showList(cd.status); close(); draw(); toast(`Added ${cd.title}`, () => drop(cd).catch(() => {})); }
     catch (x) { err.textContent = x.friendly || "That did not save. Please try again."; btn.disabled = false; btn.textContent = "Add CD"; }
   };
 }
@@ -483,12 +486,14 @@ function paint({ h, s, dark, lidH = h, lidS = s }) {
   if (!plain) $("#sheet").style.colorScheme = dark ? "dark" : "light";
 }
 const colors = pic => { try { const c = document.createElement("canvas"); c.width = c.height = 40; const x = c.getContext("2d"); x.drawImage(pic, 0, 0, 40, 40); return tint(x.getImageData(0, 0, 40, 40).data); } catch { return null; } };
+const tints = new Map();   // the colours of each cover seen so far
 function booklet(cd) {
   $("#sheet").classList.add("page"); $("#sheet").insertAdjacentHTML("afterbegin", `<div class="paper"></div>`);
   let seed = 0; for (const ch of cd.artist + cd.title) seed = (seed * 31 + ch.codePointAt(0)) >>> 0;
   paint({ h: seed % 24 / 24, s: .45, dark: false });
   const img = $("#case .front img"), mine = sheet; if (!img) return;
-  const read = pic => { const t = colors(pic); if (t) paint(t); };
+  const src = cover(cd), read = pic => { const t = colors(pic); if (t) { tints.set(src, t); paint(t); } };
+  if (tints.has(src)) return paint(tints.get(src));   // known already: no change of colour while it opens
   const small = shelf(cd)?.querySelector("img");
   if (small?.complete && small.naturalWidth) read(small); else img.decode().then(() => sheet === mine && read(img)).catch(() => {});
 }
@@ -498,11 +503,11 @@ function setTitle() {
   for (let s = 28; s >= 14; s--) { b.style.fontSize = s + "px"; if (box.scrollHeight <= box.clientHeight && b.scrollWidth <= b.clientWidth && b.offsetHeight <= 76 && i.offsetTop - b.offsetTop - b.offsetHeight >= 28) break; }
 }
 const discOf = cd => { const disc = picture(cd.discPhoto) || CATALOG.find(c => same(c, cd))?.disc; return `<span class="disc${disc ? " real" : ""}">${disc ? `<span class="art"><img src="${esc(disc)}" alt=""></span>` : now(cd)}</span>`; };
-const now = cd => art(cd).replace(' loading="lazy"', "");   // a cover that is needed at once
+const now = cd => art(cd).replace(' loading="lazy"', ' decoding="sync"');   // a cover that is needed at once
 const jewel = cd => { const pic = now(cd); return `<button class="stage" id="case" aria-label="Open the case" aria-expanded="false"><span class="case"><span class="tray">${discOf(cd)}</span><span class="lid"><span class="front">${pic}</span><span class="leaf"><span class="info"><b>${esc(cd.title)}</b><i>${esc(cd.artist)}</i><i class="when">${[esc(cd.year || ""), genres(cd).map((g, i, all) => `<span>${esc(g)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")].filter(Boolean).join(" · ")}</i></span></span></span></span></button><p class="tip" id="tip">Tap the case to open it</p>`; };
 // the small cover on the shelf that this CD came from, if it is on screen
 function shelf(cd) {
-  const i = (tab === "for" ? picked : shown).findIndex(x => same(x, cd)), box = $("#scroll").getBoundingClientRect();
+  const l = tab === "for" ? picked : shown, exact = l.findIndex(x => x.id && x.id === cd.id), i = exact < 0 ? l.findIndex(x => same(x, cd)) : exact, box = $("#scroll").getBoundingClientRect();
   const el = document.querySelector(tab === "for" ? `[data-see="${i}"] .art` : `.cd[data-i="${i}"] .art,.spine[data-i="${i}"]`), b = el?.getBoundingClientRect();
   return b && b.bottom > box.top && b.top < box.bottom ? el : null;
 }
@@ -518,6 +523,15 @@ function over(el) {
 }
 const around = () => [$("#sheet .paper"), $("#sheet .bar"), ...$("#sheet .body").children].filter(x => x.id !== "case");
 const clear = { backgroundColor: "transparent" };
+// The case flies on its own above the page, as a copy, while the whole sheet moves as one piece. Moving every part of the page
+// by itself made an iPhone draw the ones that started below the screen only once they had arrived.
+function fly(frames, options) {
+  const stage = $("#case"), r = stage.getBoundingClientRect(), at = $("#app").getBoundingClientRect(), copy = stage.cloneNode(true);
+  copy.removeAttribute("id"); copy.className = "stage flyer"; copy.setAttribute("aria-hidden", "true"); copy.inert = true;
+  copy.style.cssText = `left:${r.left - at.left}px;top:${r.top - at.top}px;width:${r.width}px;height:${r.height}px`;
+  stage.style.opacity = 0; $("#app").append(copy); return copy.animate(frames, options);
+}
+const landed = () => { document.querySelectorAll(".flyer").forEach(x => x.remove()); const s = $("#case"); if (s) s.style.opacity = ""; };
 function openCase(cd, from) {   // from: where the cover is now, when it is not on the shelf
   const box = $("#case .case"), stage = $("#case");
   // the case arrives closed and opens only when tapped
@@ -527,39 +541,37 @@ function openCase(cd, from) {   // from: where the cover is now, when it is not 
   };
   if (still()) return;
   const el = shelf(cd), ease = "cubic-bezier(.2,.7,.2,1)";
-  if (!from) $("#shade").animate([clear, {}], { duration: 350 });
+  if (el || from) fly([over(from || el), { transform: "none" }], { duration: 420, easing: ease }).finished.then(landed).catch(() => {});
+  el?.classList.add("away");
+  if (!from) { $("#sheet").animate([{ transform: "translateY(100%)" }, { transform: "none" }], RISE); $("#shade").animate([clear, {}], { duration: 300 }); }   // the page pops up while the case flies to its place
   else {   // the page it came from stays behind until this one has faded in, so the shelf does not show through
     const old = document.createElement("div"); old.className = "behind"; Object.assign(old.style, from.page); old.append(from.glow); $("#sheet").prepend(old); setTimeout(() => old.remove(), 400);
+    around().forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320 }));
   }
-  if (!from) { const up = [{ transform: `translateY(${$("#sheet").offsetHeight}px)` }, { transform: "none" }]; around().forEach(x => x.animate(up, RISE)); }   // the page pops up while the case flies to its place
-  else around().forEach(x => x.animate(x.className === "paper" ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: x.className === "paper" ? 350 : 650 }));
-  if (el || from) {
-    stage.animate([over(from || el), { transform: "none" }], { duration: 420, easing: ease });
-    el?.classList.add("away");
-  } else stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
 }
 let leaving = false;
 async function closeCase(cd) {
   if (leaving) return; leaving = true;
-  const box = $("#case .case"), el = shelf(cd);
+  const box = $("#case .case"), el = shelf(cd); landed();
   if (!still()) {
     if (box.classList.contains("open")) { box.classList.remove("open"); $("#sheet .body").scrollTo({ top: 0 }); await wait(520); }
     if (box.isConnected) {
       const o = { duration: 300, easing: "ease-in-out", fill: "forwards" };
-      const down = [{}, { transform: `translateY(${$("#sheet").offsetHeight}px)` }]; around().forEach(x => x.animate(down, o));
       const all = [], dim = $("#shade").animate([{}, clear], o); all.push(dim);
-      all.push($("#case").animate(el ? [{}, over(el)] : [{}, { opacity: 0 }], o));
-      await wait(300); if (box.isConnected) close(); all.forEach(x => x.cancel());
+      // a case that has been scrolled out of sight stays with its page
+      if (el && $("#case").getBoundingClientRect().bottom > $("#sheet .bar").getBoundingClientRect().bottom + 60) all.push(fly([{}, over(el)], o));
+      all.push($("#sheet").animate([{}, { transform: `translateY(${$("#sheet").offsetHeight}px)` }], o));
+      await wait(300); if (box.isConnected) close(); else landed(); all.forEach(x => x.cancel());
     }
   } else close();
   leaving = false;
 }
 // ---------- song previews ----------
 // Spotify's own player, shown as Spotify provides it. It is loaded only when asked for, and nothing is kept but the album's id.
-const heard = new Map();
+const heard = new Map(), newest = cd => items.find(x => x.id === cd.id) || cd;   // a CD as it is now: its songs can arrive while its page is open
 function previews(cd) {
   const box = $("#hear"), ask = `<form><input id="link" type="url" inputmode="url" placeholder="Spotify album link" aria-label="Spotify album link"><button class="pill">Use</button></form>`;
-  const keep = id => { heard.set(cd.id, id); cd.spotify = id; if (!cd.sample) store.put(cd).catch(() => {}); };
+  const keep = id => { heard.set(cd.id, id); const c = newest(cd); cd.spotify = c.spotify = id; if (!cd.sample && items.includes(c)) store.put(c).catch(() => {}); };
   const say = t => { let n = box.querySelector("[role=status]"); if (!n) box.insertAdjacentHTML("beforeend", `<p class="note" role="status"></p>`), n = box.querySelector("[role=status]"); n.textContent = t; };
   const paste = () => box.querySelector("form").onsubmit = e => { e.preventDefault(); const id = $("#link").value.match(/open\.spotify\.com\/(?:intl-[\w-]+\/)?album\/(\w{22})/)?.[1]; if (!id) return say("That is not a Spotify album link. In Spotify, open the album, tap Share, then Copy link."); keep(id); show(id); };
   const show = id => {
@@ -586,7 +598,7 @@ function detail(cd, chosen, from) {
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
-  const go = async (next, text) => { close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
+  const go = async (next, text) => { const was = newest(cd); close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(was)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
   if (cd.status === "want") bindWishes(cd);
   if (chosen) { const mine = sheet; $("#another").onclick = () => { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
@@ -599,15 +611,15 @@ function detail(cd, chosen, from) {
     }).catch(() => { if (note.isConnected) note.textContent = "No song list was found for this album."; });
   }
   if (cd.sample) return;
-  $("#move").onclick = () => { if (!own) { $("#find").value = ""; openTab("own"); } go({ ...cd, status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
-  $("#gone").onclick = async () => { close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(cd).catch(() => {})); } catch {} };
-  const swap = (input, use, text) => $(input).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { go({ ...cd, ...use(await photo(f)) }, text); } catch (x) { toast(x.friendly || "That photo did not save. Please try again."); } };
+  $("#move").onclick = () => { if (!own) { $("#find").value = ""; openTab("own"); } go({ ...newest(cd), status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
+  $("#gone").onclick = async () => { const was = newest(cd); close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(was).catch(() => {})); } catch {} };
+  const swap = (input, use, text) => $(input).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const p = use(await photo(f)); go({ ...newest(cd), ...p }, text); } catch (x) { toast(x.friendly || "That photo did not save. Please try again."); } };
   const look = $("#lookup"); if (look) look.onclick = async () => {
     look.disabled = true; look.textContent = "Looking…";
     try {
       const mine = sheet, found = cd.release && cd.mbid ? await music.version(cd) : await music.album({ title: cd.title, artist: cd.artist, mbid: cd.mbid });
       if (!found?.tracks) { $("#nosongs").textContent = "No song list was found. Check the spelling of the title and artist."; look.remove(); return; }
-      const { cover, ...rest } = found, next = { ...cd, ...rest, ...(cover && !cd.photo ? { cover } : {}), year: cd.year || rest.year };
+      const { cover, ...rest } = found, next = { ...newest(cd), ...rest, ...(cover && !cd.photo ? { cover } : {}), year: cd.year || rest.year };
       await put(next); if (sheet === mine) { close(); detail(next); }
     } catch { if (look.isConnected) { look.disabled = false; look.textContent = "Look up the songs"; $("#nosongs").textContent = "The lookup did not work. Check your connection and try again."; } }
   };
@@ -886,7 +898,7 @@ async function lookUp(code, status) {
   const add = async (b, st, old) => {
     b.disabled = true; b.textContent = "Adding…"; let more = {}; try { more = await music.version(found); } catch {}
     const { place: p, thumb, ...f } = found, cd = { ...old, ...f, ...more, place: p, genre: more.genres?.[0] || old?.genre || "", barcode: code, id: old?.id || "own-" + found.release, status: st, added: Date.now() };
-    try { await put(cd); if (sheet === me) { close(); tab = st; draw(); } toast(old ? "Moved to your collection" : more.tracks ? `Added ${cd.title}` : `Added ${cd.title}, without its songs`, () => (old ? put(old) : drop(cd)).catch(() => {})); } catch { if (b.isConnected) { b.disabled = false; b.textContent = "Try again"; } }
+    try { await put(cd); if (sheet === me) { close(); showList(st); draw(); } toast(old ? "Moved to your collection" : more.tracks ? `Added ${cd.title}` : `Added ${cd.title}, without its songs`, () => (old ? put(old) : drop(cd)).catch(() => {})); } catch { if (b.isConnected) { b.disabled = false; b.textContent = "Try again"; } }
   };
   if (own) { yours(own, false); if (sheet === me && $("#h-too")) $("#h-too").onclick = e => add(e.currentTarget, "own"); return; }
   if (wish) { if (show(`<h3>This is on your wishlist</h3>${card(found, late)}${about(wish) ? `<p class="say">${esc(about(wish))}</p>` : ""}<button class="big" id="h-buy">I bought it, add to collection</button>${again}`)) $("#h-buy").onclick = e => add(e.currentTarget, "own", wish); return; }
