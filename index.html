@@ -149,6 +149,8 @@ input[type=file]{padding:9px 12px;font-size:14px}
 .rays{inset:0;border-radius:50%;background:conic-gradient(#fff0 0 4%,#ff4fa399 9%,#ffd84a99 13%,#5ff0a099 17%,#4fc8ff99 21%,#a87bff99 25%,#fff0 31% 54%,#ff4fa399 59%,#ffd84a99 63%,#5ff0a099 67%,#4fc8ff99 71%,#a87bff99 75%,#fff0 81%)}
 .band{inset:-25%;background:linear-gradient(90deg,#fff0 28%,#ff8ac480 37%,#ffe98a99 43%,#ffffffd9 50%,#8ff0ff99 57%,#b99aff80 63%,#fff0 72%)}
 [data-style=simple] .rays{background:conic-gradient(#fff0 0 6%,#ffffff80 17%,#fff0 29% 56%,#ffffff80 67%,#fff0 79%)}[data-style=simple] .band{background:linear-gradient(90deg,#fff0 34%,#ffffffd9 50%,#fff0 66%)}
+/* what to pick from */
+.chips{display:flex;flex-wrap:wrap;gap:10px}.chips .alt{width:auto;min-height:46px;padding:0 16px}.chips small{margin-left:8px;font-size:14px;font-weight:400;color:var(--dim)}#more{justify-self:start;margin-left:7px;min-height:44px}
 /* the roulette for picking a CD: covers roll sideways between two pointers */
 .roulette{flex:1;display:flex;flex-direction:column;justify-content:center;overflow:hidden;cursor:pointer}.roulette.done{cursor:auto}
 .reel{position:relative;height:214px;margin:0 -16px}.reel::before,.reel::after{content:"";position:absolute;left:50%;margin-left:-11px;border:11px solid #0000;transition:opacity .25s}.reel::before{top:0;border-top:14px solid var(--hot);border-bottom:0}.reel::after{bottom:0;border-bottom:14px solid var(--hot);border-top:0}

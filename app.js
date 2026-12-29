@@ -481,13 +481,13 @@ function detail(cd, chosen, from) {
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
     : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
-  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">Pick another</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
+  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   $("#sheet [data-close]").onclick = sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
   if (cd.status === "want") bindWishes(cd);
-  if (chosen) { const mine = sheet; $("#another").onclick = () => { close(); pickOne(); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
+  if (chosen) { const mine = sheet; $("#another").onclick = () => { close(); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
   previews(cd);
   if (cd.sample && cd.mbid && $("#nosongs")) {
     const note = $("#nosongs"); note.textContent = "Looking up the songs…";
@@ -515,19 +515,34 @@ function detail(cd, chosen, from) {
 
 // ---------- pick a CD ----------
 let latest = [];   // picked a moment ago, so not again right away
-function pickOne() {
-  const own = items.filter(x => x.status === "own"); if (!own.length) return;
-  latest = latest.slice(-Math.min(8, Math.floor(own.length / 2)));
-  const left = own.filter(x => !latest.includes(x.id)), cd = left[Math.floor(Math.random() * left.length)];
-  latest.push(cd.id); if (own.length < 2 || still()) detail(cd, true); else roulette(own, cd);
+const decade = c => +c.year ? Math.floor(c.year / 10) * 10 : null, EVERY = { from: "", has: () => true };
+// what to pick from: everything, one genre or one decade. Each button spins at once, so choosing costs no extra step.
+function pickSheet(more) {
+  const own = items.filter(x => x.status === "own"), kinds = tally(own.flatMap(c => [...new Set(genres(c))])), decs = tally(own.map(decade).filter(x => x !== null)).sort((a, b) => a[0] - b[0]);
+  if (own.length < 2 || !kinds.length && !decs.length) return pickOne(EVERY);
+  sheet = { kind: "pick" }; const FEW = 8, some = more === true || kinds.length <= FEW + 1 ? kinds : kinds.slice(0, FEW);
+  const chip = (what, v, label, n) => `<button class="alt" data-${what}="${esc(v)}" aria-label="${esc(label)}, ${n} CD${n === 1 ? "" : "s"}">${esc(label)}<small>${n}</small></button>`;
+  open(bar("Pick a CD for me") + `<div class="body"><button class="big" id="every">Spin all ${own.length} CDs</button>${decs.length ? `<h3>Or spin one decade</h3><div class="chips">${decs.map(([d, n]) => chip("decade", d, d + "s", n)).join("")}</div>` : ""}${kinds.length ? `<h3>Or spin one genre</h3><div class="chips">${kinds.slice(0, some.length).map(([g, n]) => chip("genre", g, g, n)).join("")}</div>${some.length < kinds.length ? `<button class="link" id="more">Show all ${kinds.length} genres</button>` : ""}` : ""}</div>`);
+  $("#every").onclick = () => pickOne(EVERY);
+  $("#sheet").querySelectorAll("[data-decade]").forEach(b => b.onclick = () => pickOne({ from: `the ${b.dataset.decade}s`, has: c => decade(c) === +b.dataset.decade }));
+  $("#sheet").querySelectorAll("[data-genre]").forEach(b => b.onclick = () => pickOne({ from: b.dataset.genre, has: c => genres(c).includes(b.dataset.genre) }));
+  if ($("#more")) $("#more").onclick = () => { pickSheet(true); $("#sheet").querySelectorAll("[data-genre]")[FEW].focus({ preventScroll: true }); };
+  if (more !== true) $("#every").focus({ preventScroll: true });
+}
+function pickOne(pool) {
+  const own = items.filter(x => x.status === "own" && pool.has(x)); if (!own.length) return;
+  const recent = latest.filter(id => own.some(x => x.id === id)).slice(-Math.min(8, Math.floor(own.length / 2)) || latest.length);
+  const left = own.filter(x => !recent.includes(x.id)), cd = left[Math.floor(Math.random() * left.length)];
+  latest = [...latest.slice(-30), cd.id]; pool = { ...pool, only: own.length < 2 && !!pool.from };   // nothing else to pick there
+  if (own.length < 2 || still()) detail(cd, pool); else roulette(own, cd, pool);
 }
 // The covers of owned CDs roll past sideways and stop on the picked one, which gets a small celebration and then opens. A tap skips the rolling.
-async function roulette(own, cd) {
+async function roulette(own, cd, pool) {
   sheet = { kind: "roulette" }; const mine = sheet, STEP = 162, FROM = 3, WIN = 22;
   // built outward from the winner, so that no cover comes again until all the others have been
   const row = (n, seed) => { const l = [...seed]; while (l.length < seed.length + n) { const near = l.slice(-(own.length - 1)), left = own.filter(x => !near.includes(x)); l.push(left[Math.floor(Math.random() * left.length)]); } return l.slice(seed.length); };
   const before = row(WIN, [cd]), after = row(4, [...before.slice(0, 3).reverse(), cd]), all = [...before.reverse(), cd, ...after];
-  open(bar("Picking a CD") + `<div class="body roulette"><div class="reel" aria-hidden="true"><div class="roll">${all.map(x => `<span>${art(x).replace(' loading="lazy"', "")}</span>`).join("")}</div></div><p class="won" role="status"></p><p class="tip">Tap to skip</p></div>`);
+  open(bar(pool.from ? `Picking from ${esc(pool.from)}` : "Picking a CD") + `<div class="body roulette"><div class="reel" aria-hidden="true"><div class="roll">${all.map(x => `<span>${art(x).replace(' loading="lazy"', "")}</span>`).join("")}</div></div><p class="won" role="status"></p><p class="tip">Tap to skip</p></div>`);
   $("#sheet [data-close]").focus({ preventScroll: true });
   const body = $("#sheet .body"), roll = body.querySelector(".roll"), won = roll.children[WIN], at = i => ({ transform: `translateX(${-i * STEP}px)` });
   const spin = roll.animate([at(FROM), at(WIN)], { duration: 3400, easing: "cubic-bezier(.25,.3,.2,1)", fill: "both" }); spin.pause(); let skip = false;
@@ -539,7 +554,7 @@ async function roulette(own, cd) {
   body.onclick = null; body.classList.add("done"); won.className = "win"; body.querySelector(".won").innerHTML = `<b>${esc(cd.title)}</b>${esc(cd.artist)}`;
   won.animate([{ transform: "none" }, { transform: "scale(1.3) rotate(-4deg)", offset: .35 }, { transform: "scale(1.12) rotate(2deg)", offset: .65 }, { transform: "scale(1.18)" }], { duration: 520, easing: "ease-out" });
   stars(won); await wait(1250); if (sheet !== mine) return;
-  const from = won.querySelector(".art").getBoundingClientRect(), { backgroundImage, backgroundColor } = getComputedStyle($("#sheet")); detail(cd, true, { getBoundingClientRect: () => from, page: { backgroundImage, backgroundColor } });
+  const from = won.querySelector(".art").getBoundingClientRect(), { backgroundImage, backgroundColor } = getComputedStyle($("#sheet")); detail(cd, pool, { getBoundingClientRect: () => from, page: { backgroundImage, backgroundColor } });
 }
 // ---------- collection stats ----------
 const tally = l => [...l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
@@ -735,7 +750,7 @@ async function lookUp(code, status) {
 
 // ---------- events ----------
 $("#add").onclick = () => addSheet();
-$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: pickOne, stats: statsSheet, share: shareSheet })[b.id](); };
+$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: pickSheet, stats: statsSheet, share: shareSheet })[b.id](); };
 $("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
 $("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
 function openTab(to, side = 0) {
