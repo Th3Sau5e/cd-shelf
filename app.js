@@ -417,7 +417,7 @@ function over(el) {
 }
 const around = () => [$("#sheet .paper"), $("#sheet .bar"), ...$("#sheet .body").children].filter(x => x.id !== "case");
 const clear = { backgroundColor: "transparent" };
-function openCase(cd) {
+function openCase(cd, from) {   // from: where the cover is now, when it is not on the shelf
   const box = $("#case .case"), stage = $("#case");
   // the case arrives closed and opens only when tapped
   stage.onclick = () => {
@@ -426,11 +426,14 @@ function openCase(cd) {
   };
   if (still()) return;
   const el = shelf(cd), ease = "cubic-bezier(.2,.7,.2,1)";
-  $("#shade").animate([clear, {}], { duration: 350 });
+  if (!from) $("#shade").animate([clear, {}], { duration: 350 });
+  else {   // the page it came from stays behind until this one has faded in, so the shelf does not show through
+    const old = document.createElement("div"); old.className = "behind"; Object.assign(old.style, from.page); $("#sheet").prepend(old); setTimeout(() => old.remove(), 400);
+  }
   around().forEach(x => x.animate(x.className === "paper" ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: x.className === "paper" ? 350 : 650 }));
-  if (el) {
-    stage.animate([over(el), { transform: "none" }], { duration: 420, easing: ease });
-    el.classList.add("away");
+  if (el || from) {
+    stage.animate([over(from || el), { transform: "none" }], { duration: 420, easing: ease });
+    el?.classList.add("away");
   } else stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
 }
 let leaving = false;
@@ -473,14 +476,14 @@ function previews(cd) {
     } catch { if (b.isConnected) { b.disabled = false; b.textContent = "Play song previews"; say("The previews could not be found just now. Check your connection and try again."); } }
   };
 }
-function detail(cd, chosen) {
+function detail(cd, chosen, from) {
   sheet = { kind: "cd" }; const own = cd.status === "own";
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
     : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">Pick another</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   $("#sheet [data-close]").onclick = sheet.leave = () => closeCase(cd);
-  $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd);
+  $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
   if (cd.status === "want") bindWishes(cd);
@@ -516,7 +519,27 @@ function pickOne() {
   const own = items.filter(x => x.status === "own"); if (!own.length) return;
   latest = latest.slice(-Math.min(8, Math.floor(own.length / 2)));
   const left = own.filter(x => !latest.includes(x.id)), cd = left[Math.floor(Math.random() * left.length)];
-  latest.push(cd.id); detail(cd, true);
+  latest.push(cd.id); if (own.length < 2 || still()) detail(cd, true); else roulette(own, cd);
+}
+// The covers of owned CDs roll past sideways and stop on the picked one, which gets a small celebration and then opens. A tap skips the rolling.
+async function roulette(own, cd) {
+  sheet = { kind: "roulette" }; const mine = sheet, STEP = 162, FROM = 3, WIN = 22;
+  // built outward from the winner, so that no cover comes again until all the others have been
+  const row = (n, seed) => { const l = [...seed]; while (l.length < seed.length + n) { const near = l.slice(-(own.length - 1)), left = own.filter(x => !near.includes(x)); l.push(left[Math.floor(Math.random() * left.length)]); } return l.slice(seed.length); };
+  const before = row(WIN, [cd]), after = row(4, [...before.slice(0, 3).reverse(), cd]), all = [...before.reverse(), cd, ...after];
+  open(bar("Picking a CD") + `<div class="body roulette"><div class="reel" aria-hidden="true"><div class="roll">${all.map(x => `<span>${art(x).replace(' loading="lazy"', "")}</span>`).join("")}</div></div><p class="won" role="status"></p><p class="tip">Tap to skip</p></div>`);
+  $("#sheet [data-close]").focus({ preventScroll: true });
+  const body = $("#sheet .body"), roll = body.querySelector(".roll"), won = roll.children[WIN], at = i => ({ transform: `translateX(${-i * STEP}px)` });
+  const spin = roll.animate([at(FROM), at(WIN)], { duration: 3400, easing: "cubic-bezier(.25,.3,.2,1)", fill: "both" }); spin.pause(); let skip = false;
+  body.onclick = () => { skip = true; spin.finish(); };
+  // every cover is ready before it rolls, but a slow one is not waited for
+  await Promise.race([Promise.all([...roll.querySelectorAll("img")].map(i => i.decode().catch(() => {}))), wait(500)]);
+  if (sheet !== mine) return; if (!skip) spin.play();
+  await spin.finished.catch(() => {}); if (sheet !== mine) return;
+  body.onclick = null; body.classList.add("done"); won.className = "win"; body.querySelector(".won").innerHTML = `<b>${esc(cd.title)}</b>${esc(cd.artist)}`;
+  won.animate([{ transform: "none" }, { transform: "scale(1.3) rotate(-4deg)", offset: .35 }, { transform: "scale(1.12) rotate(2deg)", offset: .65 }, { transform: "scale(1.18)" }], { duration: 520, easing: "ease-out" });
+  stars(won); await wait(1250); if (sheet !== mine) return;
+  const from = won.querySelector(".art").getBoundingClientRect(), { backgroundImage, backgroundColor } = getComputedStyle($("#sheet")); detail(cd, true, { getBoundingClientRect: () => from, page: { backgroundImage, backgroundColor } });
 }
 // ---------- collection stats ----------
 const tally = l => [...l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
