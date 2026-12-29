@@ -66,9 +66,34 @@ const SKETCH = (() => {
     rack: many(9, i => r(8 + i * 5, 6, 4, 28, [1, .5, .75][i % 3])) + r(5, 36, 50, 3), tower: many(7, i => r(17, 4 + i * 5, 26, 4, [1, .5, .75][i % 3])) + r(13, 2, 2, 39) + r(45, 2, 2, 39),
     bin: many(3, i => r(18 - i * -1, 3 + i * 4, 24, 20, .35 + i * .3)) + r(9, 28, 42, 13), flow: `<path d="M6 10l11 4v16l-11 4zM54 10l-11 4v16l11 4z" opacity=".5"/>` + r(19, 9, 22, 26) };
 })();
+// ---------- the version of the app ----------
+const VERSION = VERSIONS[0][0], onDay = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const renew = () => { try { sessionStorage.setItem("cd-shelf-new", 1); } catch {} location.reload(); };
+function versionPart() {
+  const b = $("#check"), say = t => { if (b.isConnected) $("#version").textContent = `You have version ${VERSION}. ${t}`; };
+  const offer = () => { if (!b.isConnected) return; b.disabled = false; b.className = "big"; b.textContent = "Update now"; b.onclick = () => { b.disabled = true; b.textContent = "Updating…"; renew(); }; say("A newer version is ready. Your CDs stay."); };
+  say(`It came out on ${onDay(VERSIONS[0][1])}.`); $("#news").onclick = newsSheet; if (fresh) offer();
+  b.onclick = fresh ? b.onclick : async () => {
+    b.disabled = true; b.textContent = "Checking…"; const again = t => { say(t); b.disabled = false; b.textContent = "Check for updates"; };
+    try {
+      if (!navigator.onLine) throw 0;
+      const r = await navigator.serviceWorker.getRegistration(); await r.update();
+      for (let n = 0; !fresh && (r.installing || r.waiting) && n < 100; n++) await wait(300);   // the new files are being fetched
+      // what the app would show if it were opened now
+      if (!fresh) { const next = (await (await fetch("versions.js")).text()).match(/\[\s*\["([\d.]+)"/)?.[1]; if (next && next !== VERSION) fresh = true; }
+      fresh ? offer() : again("That is the newest one.");
+    } catch { again("The check did not work. See if you are connected to the internet, then try again."); }
+  };
+}
+function newsSheet() {
+  sheet = { kind: "news" };
+  open(bar("What's new") + `<div class="body news"><button class="link more" id="back">‹ Settings</button>${VERSIONS.map(([v, day, ...did]) => `<section><h3>Version ${v}<small>${onDay(day)}</small></h3><ul>${did.map(t => `<li>${esc(t)}</li>`).join("")}</ul></section>`).join("")}</div>`);
+  $("#back").onclick = () => { settingsSheet(); $("#about").scrollIntoView(); $("#news").focus({ preventScroll: true }); }; $("#back").focus({ preventScroll: true });
+}
 async function settingsSheet() {
   sheet = { kind: "settings" };
-  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><p class="say" id="lastsave" role="status"></p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><p class="say" id="lastsave" role="status"></p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p><h3 id="about">App version</h3><p class="say" id="version" role="status"></p><button class="alt" id="check">Check for updates</button><button class="alt" id="news">What's new</button></div>`);
+  versionPart();
   const sizes = () => {
     const v = shelfLook.view, l = SIZED[v]; $("#sizes").hidden = !l; $("#sizes").innerHTML = (l || []).map((t, i) => `<button type="button" data-size="${i}" aria-pressed="${shelfLook.sizes[v] === i}">${t}</button>`).join("");
     $("#sheet").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
@@ -376,7 +401,7 @@ const quiet = () => { const t = $("#toast"); if (t.dataset.notice && !t.hidden) 
 let making = false;
 async function remind() {
   if (making || !calm()) return;
-  if (fresh && !putOff) return toast("A new version is ready", () => { try { sessionStorage.setItem("cd-shelf-new", 1); } catch {} location.reload(); }, { label: "Refresh", time: 0, notice: "update", later: () => { putOff = true; } });
+  if (fresh && !putOff) return toast("A new version is ready", renew, { label: "Refresh", time: 0, notice: "update", later: () => { putOff = true; } });
   if (!backupDue()) return;
   making = true;
   try {
@@ -1079,7 +1104,7 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() 
 $("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
 draw(); connect();
-try { if (sessionStorage.getItem("cd-shelf-new")) { sessionStorage.removeItem("cd-shelf-new"); toast("You have the newest version"); } } catch {}
+try { if (sessionStorage.getItem("cd-shelf-new")) { sessionStorage.removeItem("cd-shelf-new"); toast(`Updated to version ${VERSION}`); } } catch {}
 
 // ---------- opening offline, and updates ----------
 if ("serviceWorker" in navigator) {
