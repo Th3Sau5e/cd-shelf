@@ -17,17 +17,18 @@ const PICS = [
  (b, c) => `<path d="M0 130q50-50 100 0t100 0v70H0z" fill="${b}"/><path d="M0 165q50-40 100 0t100 0v35H0z" fill="${c}"/>`,
  (b, c) => `<path d="M200 60v140H60z" fill="${b}"/><path d="M200 130v70h-70z" fill="${c}"/>`,
  (b, c) => `<path d="M30 200a70 70 0 0 1 140 0z" fill="${b}"/><path d="M65 200a35 35 0 0 1 70 0z" fill="${c}"/>`];
+const inkOf = cd => { let h = 7; for (const ch of cd.title + cd.artist) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h; };
 function drawn(cd) {
-  let h = 7; for (const ch of cd.title + cd.artist) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  const h = inkOf(cd);
   const [a, b, c] = INKS[h % 8], pic = PICS[(h >>> 5) % 6];
   const lines = []; for (const w of String(cd.title).split(/\s+/)) { const l = lines.length - 1; l >= 0 && (lines[l] + " " + w).length <= 12 ? lines[l] += " " + w : lines.push(w); }
   const show = lines.slice(0, 4), size = Math.min(30, 250 / Math.max(...show.map(l => l.length)), 96 / show.length);
   const light = parseInt(a.slice(1, 3), 16) * .3 + parseInt(a.slice(3, 5), 16) * .59 + parseInt(a.slice(5), 16) * .11 > 140;
   return `<svg viewBox="0 0 200 200" aria-hidden="true"><rect width="200" height="200" fill="${a}"/>${pic(b, c)}<g fill="${light ? "#17131c" : "#fff"}" stroke="${a}" stroke-width="5" paint-order="stroke" stroke-linejoin="round" font-weight="800" font-size="${size}" font-family="Helvetica,Arial,sans-serif">${show.map((l, i) => `<text x="12" y="${(i + 1) * size * 1.02 + 8}">${esc(l)}</text>`).join("")}</g></svg>`;
 }
+const cover = cd => picture(cd.photo) || (cd.release && picture(cd.cover)) || CATALOG.find(c => same(c, cd))?.img || picture(cd.cover);
 function art(cd) {
-  const known = CATALOG.find(c => same(c, cd));
-  const src = picture(cd.photo) || (cd.release && picture(cd.cover)) || known?.img || picture(cd.cover);
+  const src = cover(cd);
   return `<span class="art">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : drawn(cd)}</span>`;
 }
 
@@ -56,9 +57,23 @@ async function connect() {
 // ---------- backup ----------
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const looks = style => `<div class="looks">${LOOKS.filter(l => l.style === style).map(l => `<button type="button" data-pick="${l.id}" aria-pressed="${l.id === look()}"><i data-look="${l.id}"></i>${l.name}</button>`).join("")}</div>`;
+// little drawings of each way to show the CDs
+const SKETCH = (() => {
+  const r = (x, y, w, h, o = 1, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" opacity="${o}" ${more}/>`, many = (n, f) => Array.from({ length: n }, (x, i) => f(i)).join("");
+  return { grid: many(6, i => r(9 + i % 3 * 15, 6 + Math.floor(i / 3) * 17, 12, 12, i % 2 ? .55 : 1)), list: many(3, i => r(9, 5 + i * 12, 9, 9) + r(22, 6 + i * 12, 28, 3) + r(22, 11 + i * 12, 18, 2, .5)),
+    rack: many(9, i => r(8 + i * 5, 6, 4, 28, [1, .5, .75][i % 3])) + r(5, 36, 50, 3), tower: many(7, i => r(17, 4 + i * 5, 26, 4, [1, .5, .75][i % 3])) + r(13, 2, 2, 39) + r(45, 2, 2, 39),
+    bin: many(3, i => r(18 - i * -1, 3 + i * 4, 24, 20, .35 + i * .3)) + r(9, 28, 42, 13), flow: `<path d="M6 10l11 4v16l-11 4zM54 10l-11 4v16l11 4z" opacity=".5"/>` + r(19, 9, 22, 26) };
+})();
 async function settingsSheet() {
   sheet = { kind: "settings" };
-  open(bar("Settings") + `<div class="body"><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+  const sizes = () => {
+    const v = shelfLook.view, l = SIZED[v]; $("#sizes").hidden = !l; $("#sizes").innerHTML = (l || []).map((t, i) => `<button type="button" data-size="${i}" aria-pressed="${shelfLook.sizes[v] === i}">${t}</button>`).join("");
+    $("#sheet").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+  };
+  const showAs = change => { if (!setView(change)) toast("The choice could not be saved, so it may go back next time."); sizes(); $("#scroll").scrollTop = 0; draw(); }; sizes();
+  $("#sheet").querySelectorAll("[data-view]").forEach(b => b.onclick = () => showAs({ view: b.dataset.view }));
+  $("#sizes").onclick = e => { const b = e.target.closest("button"); if (b) { showAs({ sizes: { ...shelfLook.sizes, [shelfLook.view]: +b.dataset.size } }); $(`[data-size="${b.dataset.size}"]`).focus({ preventScroll: true }); } };
   $("#sheet").querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
     chosen(setLook(b.dataset.pick));
   });
@@ -124,11 +139,11 @@ function land() {
     const now = shown.map((c, i) => [c, i]).filter(([c]) => arrived.has(c.id)); if (!now.length) return;
     now.forEach(([c, i], n) => {
       const got = arrived.get(c.id), el = $(`.cd[data-i="${i}"]`); arrived.delete(c.id); if (still() || n > 5) return;
-      if (!n) el.scrollIntoView({ block: "nearest" });
+      if (!n) $("#scroll").classList.contains("piled") ? deck.go(i) : el.scrollIntoView({ block: "nearest" });
       const delay = n * 110, flash = document.createElement("span"); flash.className = "flash"; el.append(flash); el.classList.add("landing");
       el.animate([
-        { transform: "translateY(-170px) rotate(-9deg) scale(1.3)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.6)" }, { opacity: 1, offset: .2 },
-        { transform: "none", opacity: 1, offset: .55, easing: "ease-out" }, { transform: "translateY(3px) scale(1.07,.93)", offset: .66 }, { transform: "translateY(-5px) scale(.98,1.02)", offset: .82 }, { transform: "none" }], { duration: 620, delay, fill: "backwards" });
+        { translate: "0 -170px", rotate: "-9deg", scale: "1.3", opacity: 0, easing: "cubic-bezier(.5,0,.9,.6)" }, { opacity: 1, offset: .2 },
+        { translate: "0 0", rotate: "0deg", scale: "1", opacity: 1, offset: .55, easing: "ease-out" }, { translate: "0 3px", scale: "1.07 .93", offset: .66 }, { translate: "0 -5px", scale: ".98 1.02", offset: .82 }, { translate: "0 0", scale: "1" }], { duration: 620, delay, fill: "backwards" });
       flash.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1)", offset: .25 }, { opacity: 0, transform: "scale(1.5)" }], { duration: 460, delay: delay + 330, fill: "both" }).finished.then(() => { flash.remove(); el.classList.remove("landing"); }).catch(() => {});
       if (got) setTimeout(() => { if (el.isConnected) stars(el); }, delay + 330);
     });
@@ -137,7 +152,7 @@ function land() {
 // A burst of stars for a CD you wanted and now have. All of them are drawn on one canvas from ready-made pictures:
 // a separate masked and shadowed element for each star was too much work for a phone. It goes by the clock, so a missed frame never slows it.
 function stars(el) {
-  const r = el.querySelector(".art").getBoundingClientRect(), at = $("#app").getBoundingClientRect(), SIZE = 440, LONG = 750, k = Math.min(2, devicePixelRatio || 1), probe = document.createElement("i"), c = document.createElement("canvas"), g = c.getContext("2d");
+  const r = (el.querySelector(".art") || el).getBoundingClientRect(), at = $("#app").getBoundingClientRect(), SIZE = 440, LONG = 750, k = Math.min(2, devicePixelRatio || 1), probe = document.createElement("i"), c = document.createElement("canvas"), g = c.getContext("2d");
   $("#app").append(probe); const color = v => { probe.style.color = v; return getComputedStyle(probe).color; };
   const looks = (simple() ? ["var(--hot)", "var(--dim)", "var(--line)"] : ["var(--hot)", "#fff", "#ffe14d", "#7fe7ff", "#c9a2ff"]).map(v => {
     const one = document.createElement("canvas"), d = one.getContext("2d"), n = one.width = one.height = 36 * k, m = n / 2, e = n * .46, q = n * .055;
@@ -177,7 +192,18 @@ function glint(tray, on) {
 }
 
 // ---------- main screen ----------
-let shown = [];
+let shown = [], lastSeen = "", frontId = null;
+// a spine takes the main colour of its cover: worked out once for each picture, a few at a time
+const spineInks = new Map();
+const spineOf = ({ h, s, dark }) => dark ? [hsl(h, Math.min(.6, s), .2), hsl(h, s * .4, .95)] : [hsl(h, Math.min(.62, s * 1.1), .74), hsl(h, s * .6, .1)];
+async function paintSpines() {
+  const all = [...document.querySelectorAll("#grid .spine")].map((el, i) => [el, shown[i], cover(shown[i])]), dress = (el, k) => { const v = spineInks.get(k); el.style.setProperty("--back", v[0]); el.style.setProperty("--word", v[1]); };
+  const late = all.filter(([el, cd, src]) => { const k = src || cd.id; if (!src && !spineInks.has(k)) { const [a] = INKS[inkOf(cd) % 8], [r, g, b] = [1, 3, 5].map(n => parseInt(a.slice(n, n + 2), 16)); spineInks.set(k, [a, r * .3 + g * .59 + b * .11 > 140 ? "#17131c" : "#fff"]); } if (spineInks.has(k)) dress(el, k); return !spineInks.has(k); });
+  for (let i = 0; i < late.length; i += 6) {
+    if (!late[i][0].isConnected) return;   // drawn again meanwhile
+    await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) { spineInks.set(src, spineOf(t)); dress(el, src); } } catch {} }));
+  }
+}
 function draw() {
   $("#title").textContent = { own: "Collection", want: "Wishlist", for: "For you" }[tab];
   const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; $("#quick").hidden = picks; if (!picks) $("#pull").style.height = 0;
@@ -185,6 +211,7 @@ function draw() {
   if (!ready) return;
   if (picks) return drawPicks();
   const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = $("#sort").value;
+  if ($("#grid .deck")) frontId = shown[deck.front()]?.id;
   shown = [...mine]
     .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
   if (sort === "new") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -195,7 +222,15 @@ function draw() {
   n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup in Settings." : "Nothing on your wishlist. Tap + to add a CD you want.")
     : !shown.length ? "None of your CDs match that search."
     : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs");
-  $("#grid").innerHTML = shown.map((c, i) => `<button class="cd" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i></button>`).join("");
+  // the wishlist is always a grid; a search that finds nothing needs no shelf
+  const view = tab === "own" && shown.length ? shelfLook.view : "grid", grid = $("#grid"), spine = view === "rack" || view === "tower", piled = view === "bin" || view === "flow";
+  const seen = [sort, q].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
+  grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
+  const each = shown.map((c, i) => `<button class="cd${spine ? " spine" : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${spine ? "" : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>`}${view === "list" ? `<u>${esc(c.year || "")}</u>` : ""}</button>`).join("");
+  if (piled) {
+    grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${i + 1} of ${shown.length}</small>`)); deck.start(grid, view, shown.findIndex(c => c.id === keep));
+  } else grid.innerHTML = each;
+  if (spine) paintSpines();
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
   land();
 }
@@ -445,12 +480,17 @@ const jewel = cd => { const pic = now(cd); return `<button class="stage" id="cas
 // the small cover on the shelf that this CD came from, if it is on screen
 function shelf(cd) {
   const i = (tab === "for" ? picked : shown).findIndex(x => same(x, cd)), box = $("#scroll").getBoundingClientRect();
-  const el = document.querySelector(tab === "for" ? `[data-see="${i}"] .art` : `.cd[data-i="${i}"] .art`), b = el?.getBoundingClientRect();
+  const el = document.querySelector(tab === "for" ? `[data-see="${i}"] .art` : `.cd[data-i="${i}"] .art,.spine[data-i="${i}"]`), b = el?.getBoundingClientRect();
   return b && b.bottom > box.top && b.top < box.bottom ? el : null;
 }
 // keyframe that lays the closed case exactly over the small cover
 function over(el) {
-  const s = $("#case").getBoundingClientRect(), c = $("#case .front .art").getBoundingClientRect(), t = el.getBoundingClientRect(), k = t.width / c.width;
+  const s = $("#case").getBoundingClientRect(), c = $("#case .front .art").getBoundingClientRect(), t = el.getBoundingClientRect();
+  if (el.matches?.(".spine")) {   // from a spine: the case is seen from its side, and turns to face you
+    const up = t.height > t.width, k = Math.max(t.width, t.height) / s.height * 1.5;
+    return { transform: `translate(${t.left + t.width / 2 - s.left - s.width / 2}px,${t.top + t.height / 2 - s.top - s.height / 2}px) perspective(900px) ${up ? "rotateY(84deg)" : "rotateX(-84deg)"} scale(${Math.min(1, k)})` };
+  }
+  const k = t.width / c.width;
   return { transform: `translate(${t.left - s.left - k * (c.left - s.left)}px,${t.top - s.top - k * (c.top - s.top)}px) scale(${k})` };
 }
 const around = () => [$("#sheet .paper"), $("#sheet .bar"), ...$("#sheet .body").children].filter(x => x.id !== "case");
@@ -833,7 +873,15 @@ async function lookUp(code, status) {
 // ---------- events ----------
 $("#add").onclick = () => addSheet();
 $("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: () => pickSheet(), stats: statsSheet, share: shareSheet })[b.id](); };
-$("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
+$("#grid").onclick = async e => {
+  const b = e.target.closest(".cd"); if (!b || b.dataset.out) return; const i = +b.dataset.i, cd = shown[i], piled = $("#scroll").classList.contains("piled");
+  if (piled && i !== deck.front()) return deck.go(i, !still());   // one further back comes to the front first
+  if (!b.matches(".spine") || still()) return detail(cd);
+  // a spine slides out of the rack before its case opens
+  b.dataset.out = 1; const out = b.animate([{ translate: "0 0" }, { translate: b.offsetHeight > b.offsetWidth ? "0 -26px" : "26px 0" }], { duration: 170, easing: "ease-out", fill: "forwards" });
+  await wait(170); if (b.isConnected && $("#shade").hidden) detail(cd); out.cancel(); delete b.dataset.out;
+};
+$("#grid").addEventListener("touchstart", e => { if (e.target.closest(".flow")) e.stopPropagation(); }, { passive: true });   // sideways goes through the covers here, not the tabs
 $("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
 function openTab(to, side = 0) {
   tab = to; spinUntil = 0; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); }

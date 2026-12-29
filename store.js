@@ -19,13 +19,13 @@ const store = (() => {
   const extra = k => run("readonly", (c, x) => x.get(k)).then(v => v || []);
   return {
     list, extra, save: (k, v) => run("readwrite", (c, x) => x.put(v, k)), put: cd => run("readwrite", c => c.put(cd)), remove: id => run("readwrite", c => c.delete(id)),
-    backup: async () => JSON.stringify({ app: "cd-shelf", version: 1, saved: new Date().toISOString(), look: look(), own: mine, cds: await list(), albums: await extra("albums"), suggestions: await extra("suggestions") }),
+    backup: async () => JSON.stringify({ app: "cd-shelf", version: 1, saved: new Date().toISOString(), look: look(), own: mine, display: shelfLook, cds: await list(), albums: await extra("albums"), suggestions: await extra("suggestions") }),
     // puts back everything in the file; CDs that are not in the file are left alone
     restore: async text => {
       let b; try { b = JSON.parse(text); } catch {}
       if (b?.app !== "cd-shelf" || !Array.isArray(b.cds) || b.cds.some(c => !c?.id || !c.title || !c.artist)) throw { friendly: "That is not a CD Shelf backup file." };
       await run("readwrite", (c, x) => { for (const cd of b.cds) c.put(cd); if (b.albums?.length) x.put(b.albums, "albums"); if (b.suggestions?.length) x.put(b.suggestions, "suggestions"); });
-      if (b.own) setOwn(b.own); if (b.look) setLook(b.look);
+      if (b.display) setView(b.display); if (b.own) setOwn(b.own); if (b.look) setLook(b.look);
       return b.cds.length;
     }
   };
