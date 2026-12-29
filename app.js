@@ -193,15 +193,34 @@ function glint(tray, on) {
 
 // ---------- main screen ----------
 let shown = [], lastSeen = "", frontId = null;
-// a spine takes the main colour of its cover: worked out once for each picture, a few at a time
+// A spine is printed in the colours of its cover: the paper in the one there is most of, stripes in two others, and a small piece of the
+// cover itself. Worked out once for each picture, a few at a time.
 const spineInks = new Map();
-const spineOf = ({ h, s, dark }) => dark ? [hsl(h, Math.min(.6, s), .2), hsl(h, s * .4, .95)] : [hsl(h, Math.min(.62, s * 1.1), .74), hsl(h, s * .6, .1)];
+const rgb = c => `rgb(${c.map(Math.round).join(" ")})`, blend = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+const bright = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, differ = (a, b) => { const [x, y] = [bright(a), bright(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+// list: [colour, how much of it]. The title is black or white, whichever reads best; the artist may take a colour of the cover if that can be read too
+function printed(list) {
+  const vivid = c => Math.max(...c) - Math.min(...c), all = list.reduce((t, x) => t + x[1], 0), top = l => l.sort((a, b) => b[1] - a[1])[0]?.[0];
+  let paper = top([...list]); const others = [paper], next = score => { const c = top(list.filter(x => x[1] > all * .004 && others.every(o => apart(o, x[0]) > 70)).map(x => [x[0], score(x)])); if (c) others.push(c); return c; };
+  const two = next(([c, n]) => Math.sqrt(n) * (40 + vivid(c))) || blend(paper, bright(paper) > .4 ? [0, 0, 0] : [255, 255, 255], .4), three = next(([c, n]) => Math.sqrt(n) * (15 + vivid(c))) || blend(paper, two, .5);
+  const word = differ([255, 255, 255], paper) >= differ([20, 18, 24], paper) ? [255, 255, 255] : [20, 18, 24];
+  for (let i = 0; i < 10 && differ(word, paper) < 6; i++) paper = blend(paper, word[0] > 99 ? [0, 0, 0] : [255, 255, 255], .1);   // a middling colour goes a little darker or lighter
+  const by = [two, three].find(c => differ(c, paper) >= 5) || blend(word, paper, .12);
+  return { paper: rgb(paper), two: rgb(two), three: rgb(three), word: rgb(word), by: rgb(by) };
+}
+function spineOf(pic) {
+  const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }); c.width = c.height = 40; g.drawImage(pic, 0, 0, 40, 40);
+  const px = g.getImageData(0, 0, 40, 40).data, bins = new Map();
+  for (let i = 0; i < px.length; i += 4) { const k = (px[i] >> 5) << 6 | (px[i + 1] >> 5) << 3 | px[i + 2] >> 5, b = bins.get(k) || [0, 0, 0, 0]; b[0] += px[i]; b[1] += px[i + 1]; b[2] += px[i + 2]; b[3]++; bins.set(k, b); }
+  c.width = c.height = 96; g.imageSmoothingQuality = "high"; g.drawImage(pic, 0, 0, 96, 96);
+  return { ...printed([...bins.values()].map(([r, g, b, n]) => [[r / n, g / n, b / n], n])), pic: `url(${c.toDataURL("image/jpeg", .8)})` };
+}
 async function paintSpines() {
-  const all = [...document.querySelectorAll("#grid .spine")].map((el, i) => [el, shown[i], cover(shown[i])]), dress = (el, k) => { const v = spineInks.get(k); el.style.setProperty("--back", v[0]); el.style.setProperty("--word", v[1]); };
-  const late = all.filter(([el, cd, src]) => { const k = src || cd.id; if (!src && !spineInks.has(k)) { const [a] = INKS[inkOf(cd) % 8], [r, g, b] = [1, 3, 5].map(n => parseInt(a.slice(n, n + 2), 16)); spineInks.set(k, [a, r * .3 + g * .59 + b * .11 > 140 ? "#17131c" : "#fff"]); } if (spineInks.has(k)) dress(el, k); return !spineInks.has(k); });
+  const all = [...document.querySelectorAll("#grid .spine")].map((el, i) => [el, shown[i], cover(shown[i])]), dress = (el, k) => { const v = spineInks.get(k); for (const n in v) el.style.setProperty("--" + n, v[n]); el.classList.toggle("bare", !v.pic); };
+  const late = all.filter(([el, cd, src]) => { const k = src || cd.id; if (!src && !spineInks.has(k)) spineInks.set(k, printed(INKS[inkOf(cd) % 8].map((c, i) => [[1, 3, 5].map(n => parseInt(c.slice(n, n + 2), 16)), 9 - i * 3]))); if (spineInks.has(k)) dress(el, k); return !spineInks.has(k); });
   for (let i = 0; i < late.length; i += 6) {
     if (!late[i][0].isConnected) return;   // drawn again meanwhile
-    await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) { tints.set(src, t); spineInks.set(src, spineOf(t)); dress(el, src); } } catch {} }));
+    await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) tints.set(src, t); spineInks.set(src, spineOf(pic)); dress(el, src); } catch {} }));
   }
 }
 function draw() {
@@ -226,7 +245,7 @@ function draw() {
   const view = tab === "own" && shown.length ? shelfLook.view : "grid", grid = $("#grid"), spine = view === "rack" || view === "tower", piled = view === "bin" || view === "flow";
   const seen = [sort, q].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
   grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
-  const each = shown.map((c, i) => `<button class="cd${spine ? " spine" : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${spine ? "" : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>`}${view === "list" ? `<u>${esc(c.year || "")}</u>` : ""}</button>`).join("");
+  const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}</u>` : ""}</button>`).join("");
   if (piled) {
     grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${i + 1} of ${shown.length}</small>`)); const at = shown.findIndex(c => c.id === keep); deck.start(grid, view, at < 0 && keep ? Math.min(place, shown.length - 1) : at);   // when the front one was removed, the next one takes its place
   } else grid.innerHTML = each;
