@@ -519,18 +519,49 @@ function detail(cd, chosen, from) {
 // ---------- pick a CD ----------
 let latest = [];   // picked a moment ago, so not again right away
 const decade = c => +c.year ? Math.floor(c.year / 10) * 10 : null, EVERY = { from: "", has: () => true };
-// what to pick from: everything, one genre or one decade. Each button spins at once, so choosing costs no extra step.
-function pickSheet(more) {
-  const own = items.filter(x => x.status === "own"), kinds = tally(own.flatMap(c => [...new Set(genres(c))])), decs = tally(own.map(decade).filter(x => x !== null)).sort((a, b) => a[0] - b[0]);
-  if (own.length < 2 || !kinds.length && !decs.length) return pickOne(EVERY);
-  sheet = { kind: "pick" }; const FEW = 8, some = more === true || kinds.length <= FEW + 1 ? kinds : kinds.slice(0, FEW);
-  const chip = (what, v, label, n) => `<button class="alt" data-${what}="${esc(v)}" aria-label="${esc(label)}, ${n} CD${n === 1 ? "" : "s"}">${esc(label)}<small>${n}</small></button>`;
-  open(bar("Pick a CD for me") + `<div class="body"><button class="big" id="every">Spin all ${own.length} CDs</button>${decs.length ? `<h3>Or spin one decade</h3><div class="chips">${decs.map(([d, n]) => chip("decade", d, d + "s", n)).join("")}</div>` : ""}${kinds.length ? `<h3>Or spin one genre</h3><div class="chips">${kinds.slice(0, some.length).map(([g, n]) => chip("genre", g, g, n)).join("")}</div>${some.length < kinds.length ? `<button class="link" id="more">Show all ${kinds.length} genres</button>` : ""}` : ""}</div>`);
-  $("#every").onclick = () => pickOne(EVERY);
-  $("#sheet").querySelectorAll("[data-decade]").forEach(b => b.onclick = () => pickOne({ from: `the ${b.dataset.decade}s`, has: c => decade(c) === +b.dataset.decade }));
-  $("#sheet").querySelectorAll("[data-genre]").forEach(b => b.onclick = () => pickOne({ from: b.dataset.genre, has: c => genres(c).includes(b.dataset.genre) }));
-  if ($("#more")) $("#more").onclick = () => { pickSheet(true); $("#sheet").querySelectorAll("[data-genre]")[FEW].focus({ preventScroll: true }); };
-  if (more !== true) $("#every").focus({ preventScroll: true });
+// A few main genres, each with the words that belong to it. The last word of a name says what it is (pop rap is rap, funk rock is rock),
+// so names are read from the end until a word is known.
+const MAINS = Object.entries({
+  "Pop": "pop hyperpop electropop synthpop europop ballad chanson schlager contemporary",
+  "Rock": "rock metal punk grunge indie alternative emo wave shoegaze hardcore psychedelic psychedelia metalcore deathcore gothic britpop aor screamo thrash djent rockabilly progressive",
+  "Hip-hop": "hiphop rap trap drill grime bap crunk gfunk horrorcore phonk",
+  "R&B and soul": "r&b rnb soul funk motown newjackswing doowop gospel storm",
+  "Dance and electronic": "electronic electronica indietronica electro dance edm house techno trance disco breakbeat breakbeats bass dnb dubstep garage ambient chillout downtempo triphop idm synthwave vaporwave chillwave darkwave jungle club beat industrial nrg eurodance electroclash glitch rave step",
+  "Jazz and blues": "jazz blues swing bop bebop band vocal standards crooner ragtime fusion lounge listening",
+  "Country and folk": "country folk americana bluegrass songwriter acoustic",
+  "Latin": "latin latino cubano cubana reggaeton salsa bachata cumbia nova bolero merengue corrido corridos mariachi ranchera tango samba mpb flamenco tropical norteño mexicano urbano",
+  "Reggae and Afrobeats": "reggae ska dub dancehall rocksteady afrobeat afrobeats amapiano",
+  "Classical and soundtrack": "classical soundtrack score opera orchestral musical baroque piano tunes" }).flatMap(([main, words]) => words.split(" ").map(w => [w, main]));
+const MAIN = new Map(MAINS), mainOf = g => {
+  const words = g.toLowerCase().replace(/(hip|trip|doo)[ -](hop|wop)/g, "$1$2").replace("g-funk", "gfunk").replace("new jack swing", "newjackswing").split(/[\s/-]+/);
+  return MAIN.get(words.findLast(w => MAIN.has(w))) || "Other";
+};
+// What to pick from: everything, a decade or a main genre. A main genre opens its own short page, to spin all of it or one kind inside it.
+function pickSheet(group) {
+  const own = items.filter(x => x.status === "own"), count = (n, w = "CD") => `${n} ${w}${n === 1 ? "" : "s"}`, decs = tally(own.map(decade).filter(x => x !== null)).sort((a, b) => a[0] - b[0]);
+  const kinds = tally(own.flatMap(c => [...new Set(genres(c))])), inside = l => own.filter(c => genres(c).some(g => l.includes(g)));
+  const mains = [...new Set(kinds.map(([g]) => mainOf(g)))].map(name => { const tags = kinds.map(k => k[0]).filter(g => mainOf(g) === name); return { name, tags, cds: inside(tags) }; }).sort((a, b) => (a.name === "Other") - (b.name === "Other") || b.cds.length - a.cds.length);
+  // a small collection of odd ones goes together at the end
+  if (mains.length > 6) { const rest = mains.splice(5), tags = rest.flatMap(m => m.tags); mains.push({ name: "More genres", tags, cds: inside(tags) }); }
+  if (own.length < 2 || !mains.length && !decs.length) return pickOne(EVERY);
+  // the kinds inside a main genre; one that has the same name, or holds the very same CDs, adds nothing
+  const within = m => kinds.filter(([g, n]) => m.tags.includes(g) && g !== m.name && n < m.cds.length);
+  const face = m => [...m.cds].sort((a, b) => m.tags.includes(genres(b)[0]) - m.tags.includes(genres(a)[0])).slice(0, 3);   // the covers that suit it best
+  const spin = (from, has) => () => pickOne({ from, has }), all = m => spin(m.name, c => genres(c).some(g => m.tags.includes(g)));
+  const m = typeof group === "string" && mains.find(x => x.name === group); sheet = { kind: "pick" };
+  const chip = (label, n, i) => `<button class="alt" data-n="${i}" aria-label="${esc(label)}, ${count(n)}">${esc(label)}<small>${n}</small></button>`;
+  if (m) {
+    const subs = within(m);
+    open(bar(esc(m.name)) + `<div class="body"><button class="link more" id="back">‹ All genres</button><button class="big" id="every">Spin all ${count(m.cds.length)}</button><h3>Or pick one kind</h3><div class="chips two">${subs.map(([g, n], i) => chip(g, n, i)).join("")}</div></div>`);
+    $("#every").onclick = all(m); $("#back").onclick = () => { pickSheet(); [...$("#sheet").querySelectorAll("[data-main]")].find(b => b.dataset.main === m.name)?.focus({ preventScroll: true }); };
+    $("#sheet").querySelectorAll("[data-n]").forEach(b => { const g = subs[b.dataset.n][0]; b.onclick = spin(g, c => genres(c).includes(g)); });
+  } else {
+    open(bar("Pick a CD for me") + `<div class="body"><button class="big" id="every">Spin all ${own.length} CDs</button>${decs.length ? `<h3>Or pick a decade</h3><div class="chips">${decs.map(([d, n], i) => chip(d + "s", n, i)).join("")}</div>` : ""}${mains.length ? `<h3>Or pick a genre</h3><div class="mains">${mains.map(x => `<button data-main="${esc(x.name)}" aria-label="${esc(x.name)}, ${count(x.cds.length)}"><span>${esc(x.name)}<small>${count(x.cds.length)}</small></span><span class="fan" aria-hidden="true">${face(x).map(art).join("")}</span><i aria-hidden="true">${within(x).length ? "›" : ""}</i></button>`).join("")}</div>` : ""}</div>`);
+    $("#every").onclick = () => pickOne(EVERY);
+    $("#sheet").querySelectorAll("[data-n]").forEach(b => { const d = decs[b.dataset.n][0]; b.onclick = spin(`the ${d}s`, c => decade(c) === d); });
+    $("#sheet").querySelectorAll("[data-main]").forEach(b => { const x = mains.find(y => y.name === b.dataset.main); b.onclick = within(x).length ? () => pickSheet(x.name) : all(x); });
+  }
+  $("#every").focus({ preventScroll: true });
 }
 function pickOne(pool) {
   const own = items.filter(x => x.status === "own" && pool.has(x)); if (!own.length) return;
@@ -765,7 +796,7 @@ async function lookUp(code, status) {
 
 // ---------- events ----------
 $("#add").onclick = () => addSheet();
-$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: pickSheet, stats: statsSheet, share: shareSheet })[b.id](); };
+$("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: () => pickSheet(), stats: statsSheet, share: shareSheet })[b.id](); };
 $("#grid").onclick = e => { const b = e.target.closest(".cd"); if (b) detail(shown[b.dataset.i]); };
 $("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
 function openTab(to, side = 0) {
