@@ -280,9 +280,44 @@ function toast(text, undo) {
 // ---------- sheets ----------
 let opener = null;
 function open(html, fit) {
-  if ($("#shade").hidden) opener = document.activeElement;
+  // a sheet pops up from the bottom, once everything in it is set; the page of a CD does this together with its case
+  if ($("#shade").hidden) { opener = document.activeElement; if (sheet?.kind !== "cd" && !still()) queueMicrotask(() => { $("#sheet").animate([{ transform: "translateY(100%)" }, { transform: "none" }], RISE); $("#shade").animate([clear, {}], { duration: 300 }); }); }
   $("#sheet").className = fit ? "fit" : ""; $("#sheet").removeAttribute("style"); $("#sheet").innerHTML = html;
-  $("#shade").hidden = false; $("#main").inert = true; $("#sheet").querySelector("[data-close]").onclick = close;
+  $("#shade").hidden = false; $("#main").inert = true; $("#sheet").querySelector("[data-close]").onclick = leave;
+}
+const RISE = { duration: 420, easing: "cubic-bezier(.2,.85,.25,1)" };
+// leaving a sheet: it goes back down, from where the finger let go of it
+const leave = () => sheet?.kind === "closing" ? undefined : sheet?.leave ? sheet.leave() : sink();
+function sink(y = 0) {
+  const box = $("#sheet"), shade = $("#shade"), me = { kind: "closing" }; sheet?.stop?.(); sheet = me;
+  if (still()) { box.style.transform = shade.style.background = ""; return close(); }
+  const h = box.offsetHeight, o = { duration: Math.max(130, 260 * (1 - y / h)), easing: "ease-in", fill: "forwards" };
+  const all = [box.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${h}px)` }], o), shade.animate([{}, clear], o)]; shade.style.pointerEvents = "none";
+  all[0].finished.catch(() => {}).then(() => { if (sheet === me) close(); box.style.transform = shade.style.background = shade.style.pointerEvents = ""; all.forEach(a => a.cancel()); });
+}
+// pulling a sheet down closes it, unless what is in it can still be scrolled up
+{
+  const box = $("#sheet"); let from = null, held = false, y = 0, path = [];   // path: where the finger was in the last tenth of a second, for its speed
+  const end = done => {
+    if (!from) return; const now = performance.now(), last = path.filter(p => now - p[0] < 100), quick = y > 30 && last.length > 1 && (y - last[0][1]) / (now - last[0][0]) > .4; from = null; if (!held) return; held = false;
+    if (done && (quick || y > Math.min(150, box.offsetHeight * .25))) return sink(y);
+    box.style.transform = $("#shade").style.background = ""; if (!still()) box.animate([{ transform: `translateY(${y}px)` }, { transform: "none" }], { duration: 240, easing: "ease-out" });
+  };
+  box.addEventListener("touchstart", e => {
+    if (e.touches.length > 1) return end(false);
+    const t = e.touches[0], body = box.querySelector(".body"); held = false; y = 0; path = [[performance.now(), 0]];
+    from = leaving || sheet?.kind === "closing" || body?.contains(e.target) && body.scrollTop > 0 || e.target === document.activeElement && e.target.matches("input,textarea") ? null : { x: t.clientX, y: t.clientY };
+    for (const k of ["touchend", "touchcancel"]) e.target.addEventListener(k, () => { if (!e.target.isConnected) end(false); }, { once: true });
+  }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (!from) return; const x = e.touches[0].clientX - from.x, d = e.touches[0].clientY - from.y;
+    if (!held) {
+      if (d > Math.abs(x) && e.cancelable) e.preventDefault();   // from the very first move, or the phone starts scrolling
+      if (Math.hypot(x, d) < 8) return; if (d <= Math.abs(x) || !e.cancelable) return from = null; held = true;
+    }
+    e.preventDefault(); y = Math.max(0, d); path = [...path.slice(-12), [performance.now(), y]]; box.style.transform = `translateY(${y}px)`; $("#shade").style.background = `color-mix(in srgb,var(--p51) ${Math.round(100 - 70 * Math.min(1, y / box.offsetHeight))}%,#0000)`;
+  }, { passive: false });
+  box.addEventListener("touchend", () => end(true)); box.addEventListener("touchcancel", () => end(false));
 }
 function close() { $("#player")?.remove();   // stops the music
   document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; land(); (opener?.isConnected ? opener : $("#add")).focus(); }
@@ -433,7 +468,8 @@ function openCase(cd, from) {   // from: where the cover is now, when it is not 
   else {   // the page it came from stays behind until this one has faded in, so the shelf does not show through
     const old = document.createElement("div"); old.className = "behind"; Object.assign(old.style, from.page); old.append(from.glow); $("#sheet").prepend(old); setTimeout(() => old.remove(), 400);
   }
-  around().forEach(x => x.animate(x.className === "paper" ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: x.className === "paper" ? 350 : 650 }));
+  if (!from) { const up = [{ transform: `translateY(${$("#sheet").offsetHeight}px)` }, { transform: "none" }]; around().forEach(x => x.animate(up, RISE)); }   // the page pops up while the case flies to its place
+  else around().forEach(x => x.animate(x.className === "paper" ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: x.className === "paper" ? 350 : 650 }));
   if (el || from) {
     stage.animate([over(from || el), { transform: "none" }], { duration: 420, easing: ease });
     el?.classList.add("away");
@@ -447,7 +483,7 @@ async function closeCase(cd) {
     if (box.classList.contains("open")) { box.classList.remove("open"); $("#sheet .body").scrollTo({ top: 0 }); await wait(520); }
     if (box.isConnected) {
       const o = { duration: 300, easing: "ease-in-out", fill: "forwards" };
-      around().forEach(x => x.animate([{}, { opacity: 0 }], { ...o, duration: x.className === "paper" ? 300 : 180 }));
+      const down = [{}, { transform: `translateY(${$("#sheet").offsetHeight}px)` }]; around().forEach(x => x.animate(down, o));
       const all = [], dim = $("#shade").animate([{}, clear], o); all.push(dim);
       all.push($("#case").animate(el ? [{}, over(el)] : [{}, { opacity: 0 }], o));
       await wait(300); if (box.isConnected) close(); all.forEach(x => x.cancel());
@@ -485,12 +521,12 @@ function detail(cd, chosen, from) {
     : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
-  $("#sheet [data-close]").onclick = sheet.leave = () => closeCase(cd);
+  sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(cd)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
   if (cd.status === "want") bindWishes(cd);
-  if (chosen) { const mine = sheet; $("#another").onclick = () => { close(); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
+  if (chosen) { const mine = sheet; $("#another").onclick = () => { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
   previews(cd);
   if (cd.sample && cd.mbid && $("#nosongs")) {
     const note = $("#nosongs"); note.textContent = "Looking up the songs…";
@@ -755,7 +791,7 @@ function scanSheet(status = goal()) {
   };
   const back = () => { if (!here()) { document.removeEventListener("visibilitychange", back); return stop(); } document.hidden ? stop() : start(); };
   document.addEventListener("visibilitychange", back);
-  sheet.leave = () => { stop(); close(); }; $("#sheet [data-close]").onclick = sheet.leave;
+  sheet.stop = stop;
   $("#scanpic").onchange = async e => {
     const f = e.target.files[0]; if (!f) return; say("Reading the photo…");
     try {
@@ -808,7 +844,6 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => openTab(b
 const ALONG = [["own"], ["want"], ["for", "gap"], ["for", "new"]];
 swiping($("#scroll"), () => $("#scroll"), d => ALONG[ALONG.findIndex(([t, k]) => t === tab && (!k || k === kind)) + d], ([t, k], side) => { if (k) kind = k; openTab(t, side); });
 document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
-const leave = () => (sheet?.leave || close)();
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#shade").hidden) leave(); });
 
