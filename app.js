@@ -419,6 +419,9 @@ async function remind() {
 setInterval(remind, 1500);
 for (const [k, v] of [["touchstart", true], ["touchend", false], ["touchcancel", false]]) document.addEventListener(k, e => { finger = v || e.touches.length > 0; }, { capture: true, passive: true });
 
+// The outline that shows where the keyboard is appears only once someone moves around with a keyboard, and goes at the next touch.
+addEventListener("keydown", e => { if (e.key === "Tab" || e.key.startsWith("Arrow")) document.documentElement.dataset.keys = ""; }, true);
+addEventListener("pointerdown", () => { delete document.documentElement.dataset.keys; }, true);
 // Buttons react to the finger itself, not to the tap that an iPhone makes of it afterwards. The iPhone leaves that tap out when a pull or a
 // swipe took hold of a tiny move, and also while something else to tap is just appearing, such as the rows of Artists in Stats:
 // the button lights up and nothing happens. So a touch that ends about where it began is the tap.

@@ -30,7 +30,7 @@ h1{font-family:var(--wide)}h2,h3,h4,nav,.big,.alt,.pill,.link,.no,.seg,.tip,sele
 body{margin:0;background:radial-gradient(circle at 18% 22%,#fff6 0 60px,#0000 62px),radial-gradient(circle at 84% 74%,#fff3 0 110px,#0000 112px),radial-gradient(circle at 76% 12%,#fff4 0 34px,#0000 36px),linear-gradient(#ffffff40,#0000 60%),var(--field);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",Roboto,sans-serif;overflow:hidden}
 button,input,select{font:inherit;color:inherit}
 button{border:0;background:none;padding:0;cursor:pointer;min-height:44px}
-:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}:root:not([data-keys]) :focus-visible:not(input,textarea,select){outline:none}
 #app{position:relative;height:100%;background:repeating-linear-gradient(var(--scan,light-dark(#ffffff80,#ffffff0a)) 0 1px,#0000 1px 4px),repeating-radial-gradient(circle at 104% 84%,#0000 0 17px,light-dark(var(--p21),var(--p22)) 17px 18px),conic-gradient(from 200deg at 104% 84%,#0000 0 20%,light-dark(var(--p23),var(--p24)) 27%,light-dark(var(--p25),var(--p26)) 33%,light-dark(var(--p27),var(--p28)) 39%,light-dark(var(--p29),var(--p30)) 46%,#0000 54%),var(--bg);display:flex;flex-direction:column;overflow:hidden}
 #main{flex:1;display:flex;flex-direction:column;min-height:0}
 header{padding:calc(6px + max(12px,env(safe-area-inset-top))) 16px 10px;background:linear-gradient(light-dark(#fffc,var(--p31)),#0000)}
@@ -131,7 +131,7 @@ textarea{font-family:inherit;font-size:16px;line-height:1.4;color:var(--ink);bor
 .flash{position:absolute;left:0;top:0;width:100%;aspect-ratio:1;pointer-events:none;border-radius:50%;background:radial-gradient(circle,#fff 0 12%,#ffffffb0 30%,#fff0 68%);opacity:0}
 [data-style=simple] .flash{background:radial-gradient(circle,#fff 0 8%,#ffffff80 28%,#fff0 62%)}
 .stars{position:absolute;z-index:5;pointer-events:none}
-.unseen:not(:focus-visible){position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.unseen:not(:focus-visible),:root:not([data-keys]) .unseen{position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #picks .from{font-size:13px;color:var(--dim);margin:14px 0 0}
 #picks h2{margin:14px 0 12px}
 .pick{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start;margin-bottom:22px}
