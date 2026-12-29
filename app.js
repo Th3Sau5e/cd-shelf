@@ -257,27 +257,30 @@ function order() {
 const starred = n => `${n} star${n === 1 ? "" : "s"}`, few = c => c.stars ? `<span class="few" aria-hidden="true">${"★".repeat(c.stars)}</span>` : "";
 function draw() {
   $("#title").textContent = { own: "Collection", want: "Wishlist", for: "For you" }[tab];
-  const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; $("#quick").hidden = picks; if (!picks) $("#pull").style.height = 0;
+  const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; $("#quick").hidden = picks; if (picks) $("#chosen").hidden = true; if (!picks) $("#pull").style.height = 0;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
   if (!ready) return;
   showPlaying();
   if (picks) return drawPicks();
-  const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = order();
+  const mine = items.filter(x => x.status === tab), chosen = tab === "own" ? filters(mine) : [], q = norm($("#find").value), sort = order();
   const place = deck.front(); if ($("#grid .deck")) frontId = shown[place]?.id;
   shown = [...mine]
+    .filter(x => chosen.every(f => f[2](x)))
     .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
   if (sort === "new" || sort === "stars") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
   else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])));
   if (sort === "stars") shown.sort((a, b) => (b.stars || 0) - (a.stars || 0));   // the newest first among equals
   if (tab === "want") shown.sort((a, b) => !!b.top - !!a.top);   // most wanted first
+  $("#filter").hidden = tab !== "own" || !mine.length; const count = $("#filter b"); count.hidden = !chosen.length; count.textContent = chosen.length; $("#filter").setAttribute("aria-label", chosen.length ? `Filters, ${chosen.length} on` : "Filters");
+  $("#chosen").hidden = !chosen.length; $("#chosen").innerHTML = chosen.map(([k, name]) => `<button data-k="${k}" aria-label="Remove the filter ${esc(name)}">${esc(name)} ×</button>`).join("") + (chosen.length > 1 ? `<button class="all">Clear all</button>` : "");
   $("#quick").innerHTML = !mine.length ? "" : tab === "own" ? visit !== null && visit === $("#find").value ? `<button class="alt" id="stats">‹ Back to stats</button>` : `<button class="alt" id="pick">Pick a CD for me</button><button class="alt" id="stats">Stats</button>` : `<button class="alt" id="share">Share wishlist</button>`;
   const n = $("#note"); n.hidden = false;
   n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup in Settings." : "Nothing on your wishlist. Tap + to add a CD you want.")
-    : !shown.length ? "None of your CDs match that search."
+    : !shown.length ? chosen.length ? q ? "None of your CDs match that search and these filters." : "None of your CDs fit these filters." : "None of your CDs match that search."
     : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs");
   // the wishlist is always a grid; a search that finds nothing needs no shelf
   const view = tab === "own" && shown.length ? shelfLook.view : "grid", grid = $("#grid"), spine = view === "rack" || view === "tower", piled = view === "bin" || view === "flow";
-  const seen = [sort, q].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
+  const seen = [sort, q, JSON.stringify(only)].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
   grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
   const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}${tab === "own" && c.stars ? `, ${starred(c.stars)}` : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}${few(c)}</u>` : view === "grid" && tab === "own" && sort === "stars" ? few(c) : ""}</button>`).join("");
   if (piled) {
@@ -368,7 +371,7 @@ function toast(text, act, { label = "Undo", time = UNDO, notice = "", over, late
   b.innerHTML = `<svg width="20" height="20" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${TOAST_ICON[label]}"/></svg>${label}`;
   clearTimeout(toastTimer); bar.getAnimations().forEach(a => a.cancel()); const hide = () => { t.hidden = true; }; b.onclick = () => { hide(); act?.(); }; x.onclick = () => { hide(); later(); };
   t.classList.toggle("timed", !!(act && time)); b.onpointerdown = b.onpointerup = b.onpointercancel = b.onpointerleave = null;
-  t.hidden = false; if (!time) return; if (!act) return toastTimer = setTimeout(hide, time);
+  askGone(); t.hidden = false; if (!time) return; if (!act) return toastTimer = setTimeout(hide, time);
   // The bar is the clock itself, so it is empty at the very moment that the button goes away. It waits while a finger is on the button.
   const left = bar.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: time, easing: still() ? "steps(5)" : "linear", fill: "forwards" }); left.onfinish = () => { hide(); over?.(); };
   b.onpointerdown = () => left.pause(); b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (left.playState === "paused") left.play(); };
@@ -397,11 +400,11 @@ async function backupFile() {
     saves.set({ at }); return true;
   };
 }
-const calm = () => ready && !document.hidden && !sheet && !sharing && !finger && $("#shade").hidden && !$("#hold") && $("#toast").hidden;
-const quiet = () => { const t = $("#toast"); if (t.dataset.notice && !t.hidden) { $("#toast i").getAnimations().forEach(a => a.cancel()); t.hidden = true; } };   // out of the way of a sheet; it comes back afterwards
+const calm = () => ready && !document.hidden && !sheet && !sharing && !finger && $("#shade").hidden && !$("#hold") && $("#toast").hidden && $("#ask").hidden;
+const quiet = () => { askGone(); const t = $("#toast"); if (t.dataset.notice && !t.hidden) { $("#toast i").getAnimations().forEach(a => a.cancel()); t.hidden = true; } };   // out of the way of a sheet; it comes back afterwards
 let making = false;
 async function remind() {
-  if (making || !calm()) return;
+  if (making || !calm() || askStars()) return;
   if (fresh && !putOff) return toast("A new version is ready", renew, { label: "Refresh", time: 0, notice: "update", later: () => { putOff = true; } });
   if (!backupDue()) return;
   making = true;
@@ -479,7 +482,7 @@ function bindSeg(after) {
   $("#sheet").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { sheet.status = b.dataset.st; $("#sheet").querySelectorAll("[data-st]").forEach(x => x.setAttribute("aria-pressed", x === b)); after?.(); });
 }
 // goes to the list a CD was just put on, without a search that could hide it
-const showList = to => { tab = to; visit = null; $("#find").value = ""; };
+const showList = to => { tab = to; noFilters(); visit = null; $("#find").value = ""; };
 const goal = () => tab === "own" ? "own" : "want";
 function addSheet(q = "", status = goal()) {
   sheet = { kind: "add", status, q };
@@ -717,7 +720,7 @@ function detail(cd, chosen, from) {
     }).catch(() => { if (note.isConnected) note.textContent = "No song list was found for this album."; });
   }
   if (cd.sample) return;
-  $("#move").onclick = () => { if (!own) { $("#find").value = ""; openTab("own"); } go({ ...newest(cd), status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
+  $("#move").onclick = () => { if (!own) { $("#find").value = ""; noFilters(); openTab("own"); } go({ ...newest(cd), status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
   $("#gone").onclick = async () => { const was = newest(cd); close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(was).catch(() => {})); } catch {} };
   const swap = (input, use, text) => $(input).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const p = use(await photo(f)); go({ ...newest(cd), ...p }, text); } catch (x) { toast(x.friendly || "That photo did not save. Please try again."); } };
   const look = $("#lookup"); if (look) look.onclick = async () => {
@@ -733,6 +736,39 @@ function detail(cd, chosen, from) {
   swap("#swapdisc", p => ({ discPhoto: p.photo }), "Disc picture changed");
 }
 
+// ---------- filters ----------
+// One choice from each kind at most; a CD has to fit all of them. They last until they are cleared or the app is closed.
+let only = {};   // decade, genre, stars, heard
+const KINDS = {
+  decade: ["Decade", own => tally(own.map(decade).filter(x => x !== null)).map(x => x[0]).sort((a, b) => a - b).map(d => [String(d), d + "s", c => decade(c) === d])],
+  genre: ["Genre", own => mainsOf(own).map(m => [m.name, m.name, c => genres(c).some(g => m.tags.includes(g))])],
+  stars: ["Your stars", () => [["5", "5 stars", c => c.stars === 5], ["4", "4 and up", c => c.stars >= 4], ["0", "Not rated", c => !c.stars]]],
+  heard: ["Listening", () => [["no", "Not played yet", c => !played(c).length], ["yes", "Played", c => played(c).length > 0]]]
+};
+// the chosen ones: [kind, name to show, test]. A genre that is no longer there fits nothing
+const filters = (own, but) => Object.keys(KINDS).filter(k => k !== but && only[k] !== undefined).map(k => { const f = KINDS[k][1](own).find(x => x[0] === only[k]); return [k, f ? f[1] : k === "decade" ? only[k] + "s" : only[k], f ? f[2] : () => false]; });
+const noFilters = () => { only = {}; };
+function filterSheet() {
+  sheet = { kind: "filter" }; const own = items.filter(x => x.status === "own");
+  open(bar("Filters") + `<div class="body picky"></div><div class="foot"><button class="big" id="showthem"></button></div>`);
+  const body = $("#sheet .body"), fill = () => {
+    body.innerHTML = Object.entries(KINDS).map(([k, [title, list]]) => {
+      const others = filters(own, k), left = own.filter(c => others.every(f => f[2](c))), l = list(own); if (!l.length) return "";
+      return `<h3>${title}</h3><div class="chips${k === "genre" || k === "heard" ? " two" : ""}">${l.map(([id, name, test]) => { const n = left.filter(test).length, me = only[k] === id; return `<button type="button" class="alt" data-k="${k}" data-v="${esc(id)}" aria-pressed="${me}" ${n || me ? "" : "disabled"} aria-label="${esc(name)}, ${n} CD${n === 1 ? "" : "s"}">${esc(name)}<small>${n}</small></button>`; }).join("")}</div>`;
+    }).join("") + `<button class="alt" id="clearall" ${Object.keys(only).length ? "" : "disabled"}>Clear all filters</button>`;
+    const n = own.filter(c => filters(own).every(f => f[2](c))).length; $("#showthem").textContent = Object.keys(only).length ? n ? `Show ${n} CD${n === 1 ? "" : "s"}` : "No CDs fit" : `Show all ${own.length} CDs`;
+  };
+  const change = () => { const y = body.scrollTop; fill(); body.scrollTop = y; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); };
+  body.onclick = e => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    if (b.id === "clearall") { noFilters(); change(); return $("#sheet [data-close]").focus({ preventScroll: true }); }
+    const { k, v } = b.dataset; if (only[k] === v) delete only[k]; else only = { ...only, [k]: v }; change();
+    [...body.querySelectorAll("[data-k]")].find(x => x.dataset.k === k && x.dataset.v === v)?.focus({ preventScroll: true });
+  };
+  fill(); $("#showthem").onclick = () => leave(); $("#sheet [data-close]").focus({ preventScroll: true });
+}
+$("#filter").onclick = () => { if (ready) filterSheet(); };
+$("#chosen").onclick = e => { const b = e.target.closest("button"); if (!b) return; b.dataset.k ? delete only[b.dataset.k] : noFilters(); $("#scroll").scrollTop = 0; draw(); $("#filter").focus({ preventScroll: true }); };
 // ---------- pick a CD ----------
 let latest = [];   // picked a moment ago, so not again right away
 const decade = c => +c.year ? Math.floor(c.year / 10) * 10 : null, EVERY = { from: "", has: () => true };
@@ -753,13 +789,19 @@ const MAIN = new Map(MAINS), mainOf = g => {
   const words = g.toLowerCase().replace(/(hip|trip|doo)[ -](hop|wop)/g, "$1$2").replace("g-funk", "gfunk").replace("new jack swing", "newjackswing").split(/[\s/-]+/);
   return MAIN.get(words.findLast(w => MAIN.has(w))) || "Other";
 };
-// What to pick from: everything, a decade or a main genre. A main genre opens its own short page, to spin all of it or one kind inside it.
-function pickSheet(group) {
-  const own = items.filter(x => x.status === "own"), count = (n, w = "CD") => `${n} ${w}${n === 1 ? "" : "s"}`, decs = tally(own.map(decade).filter(x => x !== null)).sort((a, b) => a[0] - b[0]);
+// the main genres of a collection, six at most, each with its own genres and its CDs
+function mainsOf(own) {
   const kinds = tally(own.flatMap(c => [...new Set(genres(c))])), inside = l => own.filter(c => genres(c).some(g => l.includes(g)));
   const mains = [...new Set(kinds.map(([g]) => mainOf(g)))].map(name => { const tags = kinds.map(k => k[0]).filter(g => mainOf(g) === name); return { name, tags, cds: inside(tags) }; }).sort((a, b) => (a.name === "Other") - (b.name === "Other") || b.cds.length - a.cds.length);
   // a small collection of odd ones goes together at the end
   if (mains.length > 6) { const rest = mains.splice(5), tags = rest.flatMap(m => m.tags); mains.push({ name: "More genres", tags, cds: inside(tags) }); }
+  return mains;
+}
+// What to pick from: everything, a decade or a main genre. A main genre opens its own short page, to spin all of it or one kind inside it.
+function pickSheet(group) {
+  const own = items.filter(x => x.status === "own"), count = (n, w = "CD") => `${n} ${w}${n === 1 ? "" : "s"}`, decs = tally(own.map(decade).filter(x => x !== null)).sort((a, b) => a[0] - b[0]);
+  const kinds = tally(own.flatMap(c => [...new Set(genres(c))])), inside = l => own.filter(c => genres(c).some(g => l.includes(g)));
+  const mains = mainsOf(own);
   if (own.length < 2 || !mains.length && !decs.length) return pickOne(EVERY);
   // the kinds inside a main genre; one that has the same name, or holds the very same CDs, adds nothing
   const within = m => kinds.filter(([g, n]) => m.tags.includes(g) && g !== m.name && n < m.cds.length);
@@ -866,7 +908,7 @@ function statsSheet() {
     if (e.target.closest("#todiary")) return diarySheet();
     const b = e.target.closest("[data-look-for],[data-cd]"); if (!b) return;
     if (b.dataset.cd) { const c = items.find(x => x.id === b.dataset.cd); if (c) { close(); detail(c); } return; }
-    close(); tab = "own"; visit = $("#find").value = b.dataset.lookFor; $("#scroll").scrollTop = 0; draw();
+    close(); tab = "own"; noFilters(); visit = $("#find").value = b.dataset.lookFor; $("#scroll").scrollTop = 0; draw();
   };
   go(part);
 }
@@ -883,36 +925,72 @@ let on = null; try { on = JSON.parse(localStorage.getItem("cd-shelf-now")); } ca
 const keepOn = next => { on = next; try { next ? localStorage.setItem("cd-shelf-now", JSON.stringify(next)) : localStorage.removeItem("cd-shelf-now"); } catch {} showPlaying(); };
 const ran = () => on.ran + (on.run ? Math.max(0, Date.now() - on.run) : 0), onNow = () => on && items.find(x => x.id === on.id && x.status === "own");
 const lengthOf = cd => { const l = (discsOf(cd) || []).flat(); return l.length && l.every(x => x[1]) ? l.reduce((t, x) => t + x[1], 0) * 1000 : 0; };
-const KEY = { pause: `<path d="M5 3h4v16H5zM13 3h4v16h-4z"/>`, play: `<path d="M5 2.5l14 8.5-14 8.5z"/>`, stop: `<rect x="4" y="4" width="14" height="14" rx="2"/>` }, keyIcon = k => `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${KEY[k]}</svg>`;
+const KEY = { pause: `<path d="M5 3h4v16H5zM13 3h4v16h-4z"/>`, play: `<path d="M5 2.5l14 8.5-14 8.5z"/>`, stop: `<rect x="4" y="4" width="14" height="14" rx="2"/>`, next: `<path d="M3 3.5L13.5 11 3 18.5zM15 3.5h3.5v15H15z"/>`, back: `<path d="M19 3.5L8.5 11 19 18.5zM3.5 3.5H7v15H3.5z"/>` }, keyIcon = k => `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${KEY[k]}</svg>`;
 const pauseOn = () => on && keepOn(on.run ? { ...on, ran: ran(), run: 0, seen: Date.now() } : { ...on, run: Date.now() });
-function stopOn(text = "Stopped") {
-  const cd = onNow(), was = on && { ...on, ran: ran() }; keepOn(null); if (sheet?.kind === "playing") leave();
-  if (cd) toast(`${text} ${cd.title}`, () => keepOn({ ...was, run: was.run ? Date.now() : 0 }));
+// Which song it is by now, from the lengths of the songs; null when they are not known. at: when that song begins
+function songNow(cd) {
+  if (!lengthOf(cd)) return null; const l = discsOf(cd).flat(), t = ran(); let at = 0, n = 0;
+  while (n < l.length - 1 && t >= at + l[n][1] * 1000) at += l[n++][1] * 1000;
+  return { n, of: l.length, title: l[n][0], at, end: at + l[n][1] * 1000 };
+}
+// to the next song, or back: to the start of this one, or to the one before when this one has only just begun
+function skip(way) {
+  const cd = onNow(), s = cd && songNow(cd); if (!s) return; const to = t => keepOn({ ...on, ran: t, run: on.run ? Date.now() : 0 });
+  if (way > 0) return s.n === s.of - 1 ? ended(cd) : to(s.end);
+  if (ran() - s.at > 4000 || !s.n) return to(s.at); to(s.at - discsOf(cd).flat()[s.n - 1][1] * 1000);
+}
+// the album has ended: asks for stars if it has none yet
+function ended(cd, late) {
+  keepOn(null); if (sheet?.kind === "playing") leave();
+  if (!cd.stars) askLater.set({ id: cd.id, at: Date.now() }); else if (!late && !document.hidden) toast(`${cd.title} has finished`);
+}
+function stopOn() {
+  const cd = onNow(), was = on && { ...on, ran: ran() }, most = cd && lengthOf(cd) && was.ran > lengthOf(cd) * .8; keepOn(null); if (sheet?.kind === "playing") leave(); if (!cd) return;
+  if (most && !cd.stars) askLater.set({ id: cd.id, at: Date.now() });   // nearly all of it was played; asked once Undo has gone
+  toast(`Stopped ${cd.title}`, () => { askLater.set(null); keepOn({ ...was, run: was.run ? Date.now() : 0 }); });
+}
+const askLater = { get: () => { try { return JSON.parse(localStorage.getItem("cd-shelf-ask")); } catch { return null; } }, set: v => { try { v ? localStorage.setItem("cd-shelf-ask", JSON.stringify(v)) : localStorage.removeItem("cd-shelf-ask"); } catch {} } };
+const askGone = () => { const a = $("#ask"); if (!a.hidden) { a.hidden = true; a.innerHTML = ""; } };
+// true when it is asking. The question waits for a calm moment, for a day at most
+function askStars() {
+  const q = askLater.get(); if (!q) return false; const cd = items.find(x => x.id === q.id), a = $("#ask");
+  if (!cd || cd.status !== "own" || cd.stars || Date.now() - q.at > DAY) { askLater.set(null); return false; }
+  a.innerHTML = `<p>How was ${esc(cd.title)}?</p><button class="later" aria-label="Not now">×</button>${starRow(0)}`; a.hidden = false;
+  a.querySelector(".later").onclick = () => { askLater.set(null); askGone(); };
+  a.querySelectorAll("[data-star]").forEach((b, i, all) => b.onclick = async () => {
+    if (a.dataset.busy) return; a.dataset.busy = 1; const n = i + 1; all.forEach((x, k) => x.classList.toggle("on", k < n)); popStars([...all].slice(0, n)); if (n === 5 && !still()) stars(b);
+    askLater.set(null); try { await put({ ...newest(cd), stars: n }); await wait(still() ? 300 : 700); askGone(); if ($("#toast").hidden && !sheet) toast(`You gave ${cd.title} ${starred(n)}`, () => { const { stars: out, ...rest } = newest(cd); put(rest).catch(() => {}); }); } catch { askGone(); } finally { delete a.dataset.busy; }
+  });
+  if (!still()) a.animate([{ transform: "translateY(24px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-out" });
+  return true;
 }
 // how far it is, in words and as a line; both are left out when the length of the album is not known
 function progress(cd) {
   const all = lengthOf(cd), gone = Math.floor(ran() / 6e4), k = all ? Math.min(1, ran() / all) : 0;
-  return { all, k, words: (on.run ? "" : "Paused, ") + (all ? `${gone} of ${Math.round(all / 6e4)} min` : `${gone} min`) };
+  return { all, k, words: (on.run ? "" : "Paused, ") + (all ? `${Math.min(gone, Math.round(all / 6e4))} of ${Math.round(all / 6e4)} min` : `${gone} min`) };
 }
+const write = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 function showPlaying() {
   const bar = $("#playing"), cd = onNow(), view = sheet?.kind === "playing" && $("#sheet .listen"); if (!ready) return;
   bar.hidden = !cd; if (!cd) { bar.innerHTML = ""; delete bar.dataset.of; return; }
-  const p = progress(cd), of = [cd.id, cd.title, cd.artist, cover(cd), cd.discPhoto?.length].join("|");
+  const p = progress(cd), song = songNow(cd), of = [cd.id, cd.title, cd.artist, cover(cd), cd.discPhoto?.length, !!song].join("|");
   // over by itself once the whole album has played, with a little to spare; without a length, after three hours. A pause lasts half a day at most
-  if (on.run ? ran() > (p.all ? p.all + 12e4 : 108e5) : Date.now() - (on.seen || on.at) > DAY / 2) { const late = ran() > (p.all || 108e5) + 6e5; keepOn(null); if (view) leave(); if (!late && !document.hidden) toast(`${cd.title} has finished`); return; }
+  if (on.run && p.all && ran() > p.all + 3e4) return ended(cd, ran() > p.all + 6e5);
+  if (on.run ? !p.all && ran() > 108e5 : Date.now() - (on.seen || on.at) > DAY / 2) { keepOn(null); if (view) leave(); return; }
   if (bar.dataset.of !== of) {
-    bar.dataset.of = of; bar.innerHTML = `<button class="open"><span class="mini" aria-hidden="true">${discOf(cd)}</span><span><b>${esc(cd.title)}</b><small></small></span></button><button class="key" data-key="pause"></button><button class="key" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button><div class="far" aria-hidden="true"><i></i></div>`;
-    bar.querySelector(".open").onclick = () => nowPlaying(onNow()); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = () => stopOn();
+    bar.dataset.of = of; bar.innerHTML = `<button class="open"><span class="mini" aria-hidden="true">${discOf(cd)}</span><span><b></b><small></small></span></button><button class="key" data-key="pause"></button>${song ? `<button class="key" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="key" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button><div class="far" aria-hidden="true"><i></i></div>`;
+    bar.querySelector(".open").onclick = () => nowPlaying(onNow()); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = stopOn; if (song) bar.querySelector("[data-key=next]").onclick = () => skip(1);
   }
-  bar.querySelector(".open").setAttribute("aria-label", `Now playing: ${cd.title} by ${cd.artist}. Open`); bar.querySelector("small").textContent = `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`;
+  const label = `Now playing: ${song ? song.title + ", from " : ""}${cd.title} by ${cd.artist}. Open`, o = bar.querySelector(".open"); if (o.getAttribute("aria-label") !== label) o.setAttribute("aria-label", label);
+  write(bar.querySelector("b"), song ? song.title : cd.title); write(bar.querySelector("small"), song ? `${on.run ? "" : "Paused, "}${cd.title}, song ${song.n + 1} of ${song.of}` : `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`);
   for (const box of [bar, view]) if (box) {
     box.classList.toggle("paused", !on.run); const b = box.querySelector("[data-key=pause]"), k = on.run ? "pause" : "play", far = box.querySelector(".far");
-    if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k) + (box === view ? on.run ? "Pause" : "Resume" : ""); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
-    far.hidden = !p.all; far.firstElementChild.style.transform = `scaleX(${p.k})`;
+    if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
+    far.hidden = !p.all; far.firstElementChild.style.transform = `scaleX(${p.k.toFixed(4)})`;
   }
-  if (view) $("#gone").textContent = p.words;
+  if (view) { write($("#gone"), p.words); write($("#song"), song ? `${song.n + 1}. ${song.title}` : ""); }
 }
-setInterval(() => { if (on && !document.hidden) showPlaying(); }, 5000);
+setInterval(() => { if (on && !document.hidden) showPlaying(); }, 1000);
 document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
 function nowPlaying(cd) {
   const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
@@ -921,9 +999,9 @@ function nowPlaying(cd) {
     if (!again) saved = put({ ...was, plays: [...played(was), at] });
   }
   const at = on.at; sheet = { kind: "playing" }; const me = sheet;
-  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><div class="far" aria-hidden="true"><i></i></div><p class="by" id="gone"></p><div class="keys"><button class="alt" data-key="pause"></button><button class="alt" data-key="stop">${keyIcon("stop")}Stop</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
+  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="song" id="song"></p><div class="far" aria-hidden="true"><i></i></div><p class="by" id="gone"></p><div class="keys">${songNow(was) ? `<button class="alt" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="alt" data-key="pause"></button>${songNow(was) ? `<button class="alt" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="alt" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
   booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on);
-  $("#sheet [data-key=pause]").onclick = pauseOn; $("#sheet [data-key=stop]").onclick = () => stopOn();
+  $("#sheet [data-key=pause]").onclick = pauseOn; $("#sheet [data-key=stop]").onclick = stopOn; for (const [k, way] of [["next", 1], ["back", -1]]) { const b = $(`#sheet [data-key=${k}]`); if (b) b.onclick = () => skip(way); }
   if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
   saved.then(() => { if (sheet === me) $("#since").textContent = `Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`; }).catch(() => { if (on?.at === at) keepOn(null); if (sheet === me) leave(); });
   $("#nolog").onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await saved; await forget(cd, at); keepOn(null); if (sheet === me) leave(); toast("This one is not in your diary"); } catch { b.disabled = false; } };
@@ -951,13 +1029,15 @@ function diarySheet() {
 }
 // ---------- your rating: up to five stars ----------
 const rated = n => n ? `${n} of 5 stars` : "Tap a star to rate it";
-const rating = cd => `<div class="rate" role="group" aria-label="Your rating"><div>${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" aria-label="${starred(n)}" aria-pressed="${n === cd.stars}" class="${n <= (cd.stars || 0) ? "on" : ""}"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="${STAR}"/></svg></button>`).join("")}</div><p role="status">${rated(cd.stars)}</p></div>`;
+const starRow = have => `<div class="rate" role="group" aria-label="Your rating"><div>${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" aria-label="${starred(n)}" aria-pressed="${n === have}" class="${n <= have ? "on" : ""}"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="${STAR}"/></svg></button>`).join("")}</div></div>`;
+const rating = cd => starRow(cd.stars || 0).replace(/<\/div>$/, `<p role="status">${rated(cd.stars)}</p></div>`);
+const popStars = l => { if (!still()) l.forEach((x, k) => x.firstElementChild.animate([{ transform: "scale(.6)" }, { transform: "scale(1.3) rotate(8deg)", offset: .5 }, { transform: "none" }], { duration: 300, delay: k * 45, easing: "ease-out", fill: "backwards" })); };
 function bindRating(cd) {
   const box = $("#sheet .rate"), all = [...box.querySelectorAll("button")];
   const show = n => { all.forEach((b, i) => { b.classList.toggle("on", i < n); b.setAttribute("aria-pressed", i + 1 === n); }); box.lastElementChild.textContent = rated(n); };
   all.forEach((b, i) => b.onclick = async () => {
     const was = newest(cd), old = was.stars || 0, n = old === i + 1 ? 0 : i + 1; show(n);   // the same star again takes the rating away
-    if (!still()) all.slice(0, n).forEach((x, k) => x.firstElementChild.animate([{ transform: "scale(.6)" }, { transform: "scale(1.3) rotate(8deg)", offset: .5 }, { transform: "none" }], { duration: 300, delay: k * 45, easing: "ease-out", fill: "backwards" }));
+    popStars(all.slice(0, n));
     if (n === 5 && !still()) stars(b);
     const { stars: gone, ...rest } = was; try { await put(n ? { ...rest, stars: n } : rest); cd.stars = n || undefined; } catch { show(old); }
   });
@@ -1133,7 +1213,7 @@ function holdMenu(b) {
     try {
       if (what === "gone") { await drop(was); toast(`Removed ${cd.title}`, back); }
       else if (what === "top") { const top = !was.top; await put({ ...was, top }); toast(top ? `${cd.title} is marked as most wanted` : `${cd.title} is no longer most wanted`, back); }
-      else { if (what === "own") { $("#find").value = ""; openTab("own"); } await put({ ...was, status: what, added: Date.now() }); toast(what === "own" ? "Moved to your collection" : "Moved to your wishlist", back); }
+      else { if (what === "own") { $("#find").value = ""; noFilters(); openTab("own"); } await put({ ...was, status: what, added: Date.now() }); toast(what === "own" ? "Moved to your collection" : "Moved to your wishlist", back); }
     } catch {}   // put and drop have said so already
   };
 }
