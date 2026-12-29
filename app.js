@@ -156,6 +156,14 @@ function stars(el) {
     requestAnimationFrame(step);
   });
 }
+// A rainbow glint slides over the disc once the lid is out of the way. Only moved and faded, never redrawn, so that it stays smooth on a phone.
+function glint(tray, on) {
+  tray.querySelector(".holo")?.remove(); if (!on || still()) return;
+  const h = document.createElement("span"), rays = document.createElement("i"), band = document.createElement("i"), time = { duration: 1150, delay: 330, fill: "both" };
+  h.className = "holo"; rays.className = "rays"; band.className = "band"; h.append(rays, band); tray.append(h);
+  rays.animate([{ transform: "rotate(-70deg)", opacity: 0 }, { opacity: 1, offset: .35 }, { opacity: .8, offset: .65 }, { transform: "rotate(75deg)", opacity: 0 }], { ...time, easing: "ease-in-out" });
+  band.animate([{ transform: "translateX(-115%) rotate(20deg)" }, { transform: "translateX(115%) rotate(20deg)" }], { ...time, easing: "cubic-bezier(.4,.1,.4,1)" }).finished.then(() => h.remove()).catch(() => {});
+}
 // buttons press in under the finger, bounce back, and the glossy ones catch the light; the tap itself is never delayed
 {
   let down = null; const SOFT = ".big,.alt,.pill,.plus,.link,.no,nav button,.seg button,.jump button,.looks button,#toast button";
@@ -413,7 +421,7 @@ function openCase(cd) {
   const box = $("#case .case"), stage = $("#case");
   // the case arrives closed and opens only when tapped
   stage.onclick = () => {
-    const on = box.classList.toggle("open"); stage.setAttribute("aria-expanded", on);
+    const on = box.classList.toggle("open"); glint(box.querySelector(".tray"), on); stage.setAttribute("aria-expanded", on);
     stage.setAttribute("aria-label", on ? "Close the case" : "Open the case"); $("#tip").textContent = on ? "Tap again to close it" : "Tap the case to open it";
   };
   if (still()) return;
