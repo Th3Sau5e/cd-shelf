@@ -30,7 +30,7 @@ const store = (() => {
       if (b?.app !== "cd-shelf" || !Array.isArray(b.cds) || b.cds.some(c => !c?.id || !c.title || !c.artist)) throw { friendly: "That is not a CD Shelf backup file." };
       await run("readwrite", (c, x) => { for (const cd of b.cds) c.put(cd); if (b.albums?.length) x.put(b.albums, "albums"); if (b.suggestions?.length) x.put(b.suggestions, "suggestions"); });
       if (b.display) setView(b.display); if (b.own) setOwn(b.own); if (b.look) setLook(b.look);
-      return b.cds.length;
+      return { n: b.cds.length, at: Date.parse(b.saved) || 0, ids: new Set(b.cds.map(c => c.id)) };
     }
   };
 })();

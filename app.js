@@ -66,7 +66,7 @@ const SKETCH = (() => {
 })();
 async function settingsSheet() {
   sheet = { kind: "settings" };
-  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
+  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><p class="say" id="lastsave" role="status"></p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p></div>`);
   const sizes = () => {
     const v = shelfLook.view, l = SIZED[v]; $("#sizes").hidden = !l; $("#sizes").innerHTML = (l || []).map((t, i) => `<button type="button" data-size="${i}" aria-pressed="${shelfLook.sizes[v] === i}">${t}</button>`).join("");
     $("#sheet").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
@@ -87,17 +87,15 @@ async function settingsSheet() {
   $("#sheet").querySelectorAll("[data-own]").forEach(b => b.onclick = () => chosen(setOwn({ style: b.dataset.own })));
   $("#restore").onchange = async e => {
     const f = e.target.files[0]; if (!f) return; $("#bnote").textContent = "Restoring…";
-    try { const text = await f.text(); e.target.value = ""; const n = await store.restore(text); await connect(); close(); toast(`Restored ${n} CD${n === 1 ? "" : "s"}`); } catch (x) { $("#bnote").textContent = x.friendly || "That did not work. Please try again."; }
+    try { const text = await f.text(); e.target.value = ""; const { n, at, ids } = await store.restore(text); await connect(); if (at > (saves.get().at || 0) && items.every(x => ids.has(x.id))) saves.set({ at }); close(); toast(`Restored ${n} CD${n === 1 ? "" : "s"}`); } catch (x) { $("#bnote").textContent = x.friendly || "That did not work. Please try again."; }
   };
-  const btn = $("#save");
+  const btn = $("#save"), lastSaved = () => {
+    const { at } = saves.get(), n = unsaved().length, days = at && Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY), p = $("#lastsave"); if (!p) return;
+    p.hidden = !at; if (at) p.textContent = `Last backup: ${days < 1 ? "today" : days === 1 ? "yesterday" : days + " days ago"}. ${n ? `${n} CD${n === 1 ? "" : "s"} added since then.` : "Every CD you added is in it."}`;
+  }; lastSaved();
   try {
-    // made ready first: the phone only opens its save menu straight after a tap
-    const text = await store.backup(), make = () => new File([text()], `cd-shelf-backup-${new Date().toLocaleDateString("en-CA")}.json`, { type: "application/json" });
-    if (!btn.isConnected) return; btn.disabled = false; btn.textContent = "Save a backup";
-    btn.onclick = async () => {
-      const file = make(); if (iphone && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (x) { if (x.name !== "AbortError") $("#bnote").textContent = "The backup could not be saved. Please try again."; } return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    };
+    const save = await backupFile(); if (!btn.isConnected) return; btn.disabled = false; btn.textContent = "Save a backup";
+    btn.onclick = async () => { try { if (await save()) lastSaved(); } catch { $("#bnote").textContent = "The backup could not be saved. Please try again."; } };
   } catch { if (btn.isConnected) btn.textContent = "The backup could not be made"; }
 }
 
@@ -326,18 +324,65 @@ $("#picks").onclick = async e => {
   try { await put(cd); toast(yes ? `${s.title} is on your wishlist` : `${s.title} won't be suggested`, () => drop(cd).then(() => { finder.putBack(before); draw(); }).catch(() => {})); covers(); findMore(); if (yes) complete(cd.id); } catch {}
 };
 const UNDO = 5000;   // how long a message, and its Undo button, stays
-function toast(text, undo) {
-  const t = $("#toast"), b = $("#toast button"), bar = $("#toast i"); t.firstElementChild.textContent = text; b.hidden = !undo;
-  clearTimeout(toastTimer); bar.getAnimations().forEach(a => a.cancel()); const hide = () => { t.hidden = true; }; b.onclick = () => { hide(); undo?.(); };
-  t.hidden = false; if (!undo) return toastTimer = setTimeout(hide, UNDO);
-  // The bar is the clock itself, so it is empty at the very moment that Undo goes away. It waits while a finger is on the button.
-  const left = bar.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: UNDO, easing: still() ? "steps(5)" : "linear", fill: "forwards" }); left.onfinish = hide;
+const TOAST_ICON = { Undo: "M8 4L3.5 8.5 8 13M4 8.5h8.5a5 5 0 0 1 0 10H9", Refresh: "M18 11a7 7 0 1 1-2.1-5M18 3v4.5h-4.5", "Back up": "M11 3v11M6.5 9.5L11 14l4.5-4.5M4 18.5h14" };
+// act: what the button does. time 0 leaves the message until it is answered; notice marks one that the app shows by itself, and
+// over is called when its time has run out
+function toast(text, act, { label = "Undo", time = UNDO, notice = "", over, later } = {}) {
+  const t = $("#toast"), b = $("#toast .big"), bar = $("#toast i"), x = $("#toast .later"); t.firstElementChild.textContent = text; b.hidden = !act; x.hidden = !later; t.dataset.notice = notice;
+  b.innerHTML = `<svg width="20" height="20" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${TOAST_ICON[label]}"/></svg>${label}`;
+  clearTimeout(toastTimer); bar.getAnimations().forEach(a => a.cancel()); const hide = () => { t.hidden = true; }; b.onclick = () => { hide(); act?.(); }; x.onclick = () => { hide(); later(); };
+  t.classList.toggle("timed", !!(act && time)); b.onpointerdown = b.onpointerup = b.onpointercancel = b.onpointerleave = null;
+  t.hidden = false; if (!time) return; if (!act) return toastTimer = setTimeout(hide, time);
+  // The bar is the clock itself, so it is empty at the very moment that the button goes away. It waits while a finger is on the button.
+  const left = bar.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: time, easing: still() ? "steps(5)" : "linear", fill: "forwards" }); left.onfinish = () => { hide(); over?.(); };
   b.onpointerdown = () => left.pause(); b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (left.playState === "paused") left.play(); };
 }
+// ---------- messages that the app shows by itself: a new version, and a reminder to save a backup ----------
+let fresh = false, putOff = false, sharing = false, finger = false;   // fresh: a new version is ready and shows after a reload
+const DAY = 864e5, saves = (() => {   // when the last backup was made, and when the reminder was last shown
+  const read = () => { try { return JSON.parse(localStorage.getItem("cd-shelf-backup")) || {}; } catch { return {}; } };
+  return { get: read, set: change => { try { localStorage.setItem("cd-shelf-backup", JSON.stringify({ ...read(), ...change })); } catch {} } };
+})();
+const unsaved = () => { const { at = 0 } = saves.get(); return kept().filter(x => (x.added || 0) > at); };
+// Three new CDs, or any that has waited for a week; then at most once a week, so that it stays a gentle reminder
+function backupDue() {
+  if (!ready || iphone && !installed) return false; const l = unsaved(), { shown = 0 } = saves.get();
+  return l.length > 0 && Date.now() - shown > 7 * DAY && (l.length >= 3 || l.some(x => Date.now() - x.added > 7 * DAY));
+}
+// a backup file, made ready beforehand: the phone only opens its save menu straight after a tap
+async function backupFile() {
+  const at = Date.now(), text = await store.backup();
+  // gives true when it was saved, and false when the save menu was closed
+  return async () => {
+    const file = new File([text()], `cd-shelf-backup-${new Date().toLocaleDateString("en-CA")}.json`, { type: "application/json" });
+    if (iphone && navigator.canShare?.({ files: [file] })) {
+      sharing = true; try { await navigator.share({ files: [file] }); } catch (x) { if (x.name === "AbortError") return false; throw x; } finally { sharing = false; }
+    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    saves.set({ at }); return true;
+  };
+}
+const calm = () => ready && !document.hidden && !sheet && !sharing && !finger && $("#shade").hidden && !$("#hold") && $("#toast").hidden;
+const quiet = () => { const t = $("#toast"); if (t.dataset.notice && !t.hidden) { $("#toast i").getAnimations().forEach(a => a.cancel()); t.hidden = true; } };   // out of the way of a sheet; it comes back afterwards
+let making = false;
+async function remind() {
+  if (making || !calm()) return;
+  if (fresh && !putOff) return toast("A new version is ready", () => { try { sessionStorage.setItem("cd-shelf-new", 1); } catch {} location.reload(); }, { label: "Refresh", time: 0, notice: "update", later: () => { putOff = true; } });
+  if (!backupDue()) return;
+  making = true;
+  try {
+    const save = await backupFile(), n = unsaved().length, had = saves.get().at; if (!calm() || !n) return;
+    toast(had ? `${n} new CD${n === 1 ? "" : "s"} since your last backup` : `Your ${n === 1 ? "CD is" : n + " CDs are"} saved only on this phone`, async () => {
+      try { if (await save()) toast("Backup saved"); else saves.set({ shown: Date.now() }); } catch { toast("The backup could not be saved. You can try again in Settings."); saves.set({ shown: Date.now() }); }
+    }, { label: "Back up", time: 10000, notice: "backup", over: () => saves.set({ shown: Date.now() }) });
+  } catch {} finally { making = false; }
+}
+setInterval(remind, 1500);
+for (const [k, v] of [["touchstart", true], ["touchend", false], ["touchcancel", false]]) document.addEventListener(k, e => { finger = v || e.touches.length > 0; }, { capture: true, passive: true });
 
 // ---------- sheets ----------
 let opener = null;
 function open(html, fit) {
+  quiet();
   // a sheet pops up from the bottom, once everything in it is set; the page of a CD does this together with its case
   if ($("#shade").hidden) { opener = document.activeElement; if (sheet?.kind !== "cd" && !still()) queueMicrotask(() => { $("#sheet").animate([{ transform: "translateY(100%)" }, { transform: "none" }], RISE); $("#shade").animate([clear, {}], { duration: 300 }); }); }
   $("#sheet").className = fit ? "fit" : ""; $("#sheet").removeAttribute("style"); $("#sheet").innerHTML = html;
@@ -934,7 +979,7 @@ function letGo() {
   const h = $("#hold"); if (!h) return; h.remove(); $("#main").inert = !$("#shade").hidden; (h.from?.isConnected ? h.from : $("#add")).focus({ preventScroll: true });
 }
 function holdMenu(b) {
-  const cd = shown[+b.dataset.i], own = tab === "own", app = $("#app").getBoundingClientRect(), t = (b.querySelector(".art") || b).getBoundingClientRect(); if (!cd) return;
+  const cd = shown[+b.dataset.i], own = tab === "own", app = $("#app").getBoundingClientRect(), t = (b.querySelector(".art") || b).getBoundingClientRect(); if (!cd) return; quiet();
   const rows = [own ? ["want", "Move to wishlist"] : ["own", "I bought it"], ...(own ? [] : [["top", cd.top ? "Not most wanted" : "Most wanted"]]), ["gone", own ? "Remove from collection" : "Remove from wishlist"]];
   const h = document.createElement("div"); h.id = "hold"; h.from = b;
   h.innerHTML = `<div class="lift" aria-hidden="true">${now(cd)}</div><div class="menu" role="dialog" aria-modal="true" aria-label="${esc(cd.title)}"><p><b>${esc(cd.title)}</b><span>${esc(cd.artist)}</span></p>${rows.map(([id, w]) => `<button type="button" data-do="${id}"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOLD_ICON[id]}</svg>${w}</button>`).join("")}</div>`;
@@ -1011,13 +1056,14 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() 
 $("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
 draw(); connect();
+try { if (sessionStorage.getItem("cd-shelf-new")) { sessionStorage.removeItem("cd-shelf-new"); toast("You have the newest version"); } } catch {}
 
 // ---------- opening offline, and updates ----------
 if ("serviceWorker" in navigator) {
-  const had = !!navigator.serviceWorker.controller; let fresh = false;
+  let had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
-  navigator.serviceWorker.addEventListener("controllerchange", () => { fresh = had; });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { fresh ||= had; had = true; });   // the very first time, the app is only being set up
   // a new version is shown once the app is out of sight and nothing is half done
-  document.addEventListener("visibilitychange", () => { if (document.hidden && fresh && !sheet && !$("#hold")) location.reload(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && fresh && !sheet && !sharing && !$("#hold")) location.reload(); });
 }
 }
