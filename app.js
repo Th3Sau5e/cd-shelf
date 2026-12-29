@@ -384,24 +384,34 @@ function addSheet(q = "", status = goal()) {
   };
   // results from the internet, asked for once typing pauses
   let found = [], asked = 0, pause;
-  const web = () => $("#web").innerHTML = found.map((c, i) => { const has = kept().find(x => same(x, c)); return `<div class="row"><span class="art">${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : ""}</span><div><b>${esc(c.title)}</b><span>${esc([c.artist, c.year].filter(Boolean).join(", "))}</span></div><button class="pill" data-web="${i}" ${has ? "disabled" : ""} aria-label="Add ${esc(c.title)}">${has ? (has.status === "own" ? "Owned" : "Wanted") : "Add"}</button></div>`; }).join("");
+  const alike = (a, b) => same(a, b) || music.flat(a.title) !== "" && music.flat(a.title) === music.flat(b.title) && music.flat(a.artist) === music.flat(b.artist);   // also with another kind of apostrophe
+  const web = () => $("#web").innerHTML = found.map((c, i) => { const has = kept().find(x => alike(x, c)); return `<div class="row"><span class="art">${c.thumb ? `<img src="${esc(c.thumb)}"${c.other ? ` data-other="${esc(c.other)}"` : ""} alt="" loading="lazy">` : ""}</span><div><b>${esc(c.title)}</b><span>${esc([c.artist, c.year].filter(Boolean).join(", "))}</span></div><button class="pill" data-web="${i}" ${has ? "disabled" : ""} aria-label="Add ${esc(c.title)}">${has ? (has.status === "own" ? "Owned" : "Wanted") : "Add"}</button></div>`; }).join("");
   const seek = () => {
     clearTimeout(pause); const q = sheet.q.trim(), me = ++asked; found = []; web(); $("#webnote").textContent = "";
     if (q.length < 3) return;
     $("#webnote").textContent = "Searching for more albums…";
     pause = setTimeout(async () => {
-      let l, bad; try { l = await music.search(q, 20, () => me === asked && sheet?.kind === "add"); } catch { bad = true; }
-      if (me !== asked || sheet?.kind !== "add") return;
-      found = (l || []).filter(c => !CATALOG.some(x => same(x, c)));
+      const here = () => me === asked && sheet?.kind === "add", fresh = l => l.filter(c => !CATALOG.some(x => alike(x, c)));
+      let l, bad; try { l = await music.search(q, 20, here); } catch { bad = true; }
+      if (!here()) return;
+      found = fresh(l || []); web(); $("#webnote").textContent = found.length ? "More albums. Looking for special editions…" : "Looking for special editions…";
+      // an edition goes right after its album, or to the top when that is what was typed
+      try {
+        const extra = fresh(await music.editions(q, here)); if (!here()) return; bad = false;
+        for (const c of extra.filter(c => !c.asked)) { const i = found.findIndex(x => x.mbid === c.mbid); if (i >= 0) found.splice(i + 1, 0, c); else if (!found.length) found.push(c); }
+        found = [...extra.filter(c => c.asked), ...found];
+      } catch { bad ||= !found.length; }
+      if (!here()) return;
       $("#webnote").textContent = bad ? "The album search did not work. Check your connection, or type the CD in yourself." : found.length ? "More albums" : $("#res").children.length ? "" : "No album matches that. You can type it in yourself.";
       web();
     }, 700);
   };
   $("#web").onclick = async e => {
     const b = e.target.closest("[data-web]"); if (!b || b.disabled || !ready) return;
-    const { thumb, ...c } = found[b.dataset.web], st = sheet.status; b.disabled = true; b.textContent = "Adding…";
-    let more = {}; try { more = await music.album(c) || {}; } catch {}
-    const cd = { ...c, ...more, year: c.year || more.year || "", genre: more.genres?.[0] || "", id: "own-" + c.mbid, status: st, added: Date.now() };
+    const { thumb, other, asked: typed, ...c } = found[b.dataset.web], st = sheet.status; b.disabled = true; b.textContent = "Adding…";
+    let more = {}; try { more = await (c.release ? music.version(c) : music.album(c)) || {}; } catch {}
+    const cd = { ...c, ...more, year: c.year || more.year || "", genre: more.genres?.[0] || "", id: "own-" + (c.release || c.mbid),   // an edition can be owned beside the album itself
+      status: st, added: Date.now() };
     try { await put(cd); if (b.isConnected) b.textContent = st === "own" ? "Owned" : "Wanted"; toast(more.tracks ? `Added ${cd.title}` : `Added ${cd.title}, without its songs`, () => drop(cd).then(() => sheet?.kind === "add" && web()).catch(() => {})); } catch { if (b.isConnected) { b.disabled = false; b.textContent = "Add"; } }
   };
   list(); if (q) seek(); $("#cat").oninput = () => { list(); seek(); }; bindSeg();
@@ -595,7 +605,7 @@ function detail(cd, chosen, from) {
   const look = $("#lookup"); if (look) look.onclick = async () => {
     look.disabled = true; look.textContent = "Looking…";
     try {
-      const mine = sheet, found = await music.album({ title: cd.title, artist: cd.artist, mbid: cd.mbid });
+      const mine = sheet, found = cd.release && cd.mbid ? await music.version(cd) : await music.album({ title: cd.title, artist: cd.artist, mbid: cd.mbid });
       if (!found?.tracks) { $("#nosongs").textContent = "No song list was found. Check the spelling of the title and artist."; look.remove(); return; }
       const { cover, ...rest } = found, next = { ...cd, ...rest, ...(cover && !cd.photo ? { cover } : {}), year: cd.year || rest.year };
       await put(next); if (sheet === mine) { close(); detail(next); }
@@ -909,7 +919,7 @@ $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#shade").hidden) leave(); });
 
 $("#gear").onclick = settingsSheet;
-document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
+document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
 draw(); connect();
 
 // ---------- opening offline, and updates ----------

@@ -30,6 +30,23 @@ const music = (() => {
     // plain albums before compilations, live albums and the like
     return (found["release-groups"] || []).sort((a, b) => !!a["secondary-types"]?.length - !!b["secondary-types"]?.length).map(group);
   }
+  // Special editions, which MusicBrainz keeps inside the plain album: some have a longer title of their own, others only a note
+  // such as "deluxe". Those are left out that you did not ask for and that are just the album's title in another spelling.
+  const KIND = /\b(deluxe|expanded|anniversary|special|limited|collector|complete|bonus|legacy|tour)/i;
+  async function editions(q, wanted) {
+    const w = words(q); if (!w.length) return [];
+    const each = w.map(x => `(release:"${x}" OR artist:"${x}" OR comment:"${x}")`).join(" AND ");
+    const l = (await ask("release?limit=100&query=" + encodeURIComponent(each + " AND primarytype:(album OR ep)"), wanted)).releases || [], best = new Map();
+    const cd = r => (r.media || []).some(m => /CD/.test(m.format)), has = (text, x) => flat(text).includes(flat(x));
+    for (const r of l.sort((a, b) => cd(b) - cd(a) || (a.date || "9").localeCompare(b.date || "9"))) {
+      const g = r["release-group"], by = group(r).artist; if (!g || r.status && r.status !== "Official") continue;
+      const asked = w.some(x => !has(g.title + " " + by, x)), longer = flat(r.title) !== flat(g.title), note = (r.disambiguation || "").split(",").map(x => x.trim()).find(x => KIND.test(x) && x.length < 40);
+      if (!w.some(x => !has(by, x)) || !(longer ? asked || has(r.title, g.title) : note)) continue;   // only the artist was typed, or it is the plain album
+      const title = longer ? r.title : `${r.title} (${note[0].toUpperCase() + note.slice(1)})`, key = g.id + flat(title);
+      if (!best.has(key)) best.set(key, { mbid: g.id, release: r.id, title, artist: by, year: +(r.date || "").slice(0, 4) || "", thumb: edition(r.id), other: CAA + g.id + "/front-250", asked });
+    }
+    return [...best.values()].sort((a, b) => b.asked - a.asked).slice(0, 8);
+  }
   const toText = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
   const picture = async url => {
     const r = await fetch(url); if (!r.ok) return "";
@@ -99,5 +116,5 @@ const music = (() => {
     return { ...(tracks.length ? { tracks } : {}), ...(genres.length ? { genres } : {}), ...(cover ? { cover } : {}) };
   }
   const thumb = id => CAA + id + "/front-250", small = async id => { const r = await fetch(thumb(id)); return r.ok ? toText(await r.blob()) : ""; };
-  return { search, album, spotify, artist, albumsBy, small, thumb, flat, barcode, edition, version };
+  return { search, editions, album, spotify, artist, albumsBy, small, thumb, flat, barcode, edition, version };
 })();
