@@ -118,7 +118,7 @@ function swiping(area, page, beside, go) {
     for (const k of ["touchend", "touchcancel"]) e.target.addEventListener(k, () => { if (!e.target.isConnected) end(false); }, { once: true });   // redrawn under the finger: the area no longer hears it
   }, { passive: true });
   area.addEventListener("touchmove", e => {
-    if (!from) return; const x = e.touches[0].clientX - from.x, y = e.touches[0].clientY - from.y;
+    if (!from || $("#hold")) return from = null; const x = e.touches[0].clientX - from.x, y = e.touches[0].clientY - from.y;
     if (!way) { if (Math.hypot(x, y) < 8) return; way = Math.abs(x) > Math.abs(y) * 1.2 && e.cancelable && !$("#pull.held") ? "side" : "scroll"; }
     if (way !== "side") return;
     e.preventDefault(); dx = to(x) ? x : x / 4; page().style.transform = `translateX(${dx}px)`;   // it pulls back at the first and last tab
@@ -134,7 +134,7 @@ let landing;
 function land() {
   clearTimeout(landing); if (!arrived.size) return;
   landing = setTimeout(() => {
-    if (!$("#shade").hidden || tab === "for") return;
+    if (!$("#shade").hidden || $("#hold") || tab === "for") return;
     for (const id of arrived.keys()) if (!items.some(x => x.id === id)) arrived.delete(id);
     const now = shown.map((c, i) => [c, i]).filter(([c]) => arrived.has(c.id)); if (!now.length) return;
     now.forEach(([c, i], n) => {
@@ -211,7 +211,7 @@ function draw() {
   if (!ready) return;
   if (picks) return drawPicks();
   const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = $("#sort").value;
-  if ($("#grid .deck")) frontId = shown[deck.front()]?.id;
+  const place = deck.front(); if ($("#grid .deck")) frontId = shown[place]?.id;
   shown = [...mine]
     .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
   if (sort === "new") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -228,7 +228,7 @@ function draw() {
   grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
   const each = shown.map((c, i) => `<button class="cd${spine ? " spine" : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${spine ? "" : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>`}${view === "list" ? `<u>${esc(c.year || "")}</u>` : ""}</button>`).join("");
   if (piled) {
-    grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${i + 1} of ${shown.length}</small>`)); deck.start(grid, view, shown.findIndex(c => c.id === keep));
+    grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${i + 1} of ${shown.length}</small>`)); const at = shown.findIndex(c => c.id === keep); deck.start(grid, view, at < 0 && keep ? Math.min(place, shown.length - 1) : at);   // when the front one was removed, the next one takes its place
   } else grid.innerHTML = each;
   if (spine) paintSpines();
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
@@ -362,7 +362,7 @@ function sink(y = 0) {
       if (d > Math.abs(x) && e.cancelable) e.preventDefault();   // from the very first move, or the phone starts scrolling
       if (Math.hypot(x, d) < 8) return; if (d <= Math.abs(x) || !e.cancelable) return from = null; held = true;
     }
-    e.preventDefault(); y = Math.max(0, d); path = [...path.slice(-12), [performance.now(), y]]; box.style.transform = `translateY(${y}px)`; $("#shade").style.background = `color-mix(in srgb,var(--p51) ${Math.round(100 - 70 * Math.min(1, y / box.offsetHeight))}%,#0000)`;
+    e.preventDefault(); y = Math.max(0, d); path = [...path.slice(-12), [performance.now(), y]]; box.style.transform = `translateY(${y}px)`; $("#shade").style.background = `color-mix(in srgb,var(--p51,#000000a0) ${Math.round(100 - 70 * Math.min(1, y / box.offsetHeight))}%,#0000)`;
   }, { passive: false });
   box.addEventListener("touchend", () => end(true)); box.addEventListener("touchcancel", () => end(false));
 }
@@ -905,6 +905,61 @@ async function lookUp(code, status) {
   if (show(`<h3>You don't own this yet</h3>${card(found, late)}<div class="two"><button class="${status === "own" ? "big" : "alt"}" data-hit="own">I own it</button><button class="${status === "own" ? "alt" : "big"}" data-hit="want">I want it</button></div>${again}`)) $("#sheet").querySelectorAll("[data-hit]").forEach(b => b.onclick = () => add(b, b.dataset.hit));
 }
 
+// ---------- tap and hold: a few quick options for a CD ----------
+const HOLD_ICON = { own: `<path d="M4 11.5l4.5 4.5L18 6.5"/>`, want: `<path d="M11 18S3.5 13.6 3.5 8.6A3.9 3.9 0 0 1 11 7a3.9 3.9 0 0 1 7.5 1.6C18.5 13.6 11 18 11 18z"/>`, top: `<path d="M11 3l2.4 5.2 5.6.7-4.1 3.9 1 5.6L11 15.6l-4.9 2.8 1-5.6L3 8.9l5.6-.7z"/>`, gone: `<path d="M4 6h14M9 6V4h4v2M6 6l.8 12h8.4L16 6M9.5 9.5v5M12.5 9.5v5"/>` };
+function letGo() {
+  const h = $("#hold"); if (!h) return; h.remove(); $("#main").inert = !$("#shade").hidden; (h.from?.isConnected ? h.from : $("#add")).focus({ preventScroll: true });
+}
+function holdMenu(b) {
+  const cd = shown[+b.dataset.i], own = tab === "own", app = $("#app").getBoundingClientRect(), t = (b.querySelector(".art") || b).getBoundingClientRect(); if (!cd) return;
+  const rows = [own ? ["want", "Move to wishlist"] : ["own", "I bought it"], ...(own ? [] : [["top", cd.top ? "Not most wanted" : "Most wanted"]]), ["gone", own ? "Remove from collection" : "Remove from wishlist"]];
+  const h = document.createElement("div"); h.id = "hold"; h.from = b;
+  h.innerHTML = `<div class="lift" aria-hidden="true">${now(cd)}</div><div class="menu" role="dialog" aria-modal="true" aria-label="${esc(cd.title)}"><p><b>${esc(cd.title)}</b><span>${esc(cd.artist)}</span></p>${rows.map(([id, w]) => `<button type="button" data-do="${id}"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOLD_ICON[id]}</svg>${w}</button>`).join("")}</div>`;
+  $("#app").append(h); $("#main").inert = true;
+  // the cover stays about where it is, a little larger, and the options sit right under it, or over it near the bottom
+  const lift = h.firstElementChild, menu = h.lastElementChild, W = app.width, H = app.height, size = Math.max(130, Math.min(t.width * 1.06, 200)), tall = menu.offsetHeight, wide = menu.offsetWidth, GAP = 12, safe = parseFloat(getComputedStyle(h).paddingTop) + 12;
+  const fit = (v, low, high) => Math.max(low, Math.min(v, high)), mid = t.left - app.left + t.width / 2, x = fit(mid - size / 2, 16, W - size - 16), y = t.top - app.top + t.height / 2 - size / 2;
+  const under = y + size + GAP + tall <= H - 24 || y - GAP - tall < safe, top = under ? fit(y, safe, Math.max(safe, H - 24 - tall - GAP - size)) : fit(y, safe + tall + GAP, H - 24 - size);
+  lift.style.cssText = `left:${x}px;top:${top}px;width:${size}px;height:${size}px`;
+  menu.style.cssText = `left:${fit(mid - wide / 2, 16, W - wide - 16)}px;top:${under ? top + size + GAP : top - GAP - tall}px;transform-origin:50% ${under ? 0 : 100}%`;
+  if (!still()) {
+    h.animate([clear, {}], { duration: 180 }); lift.animate([{ transform: `translate(${mid - x - size / 2}px,${y - top}px) scale(${Math.min(1, t.width / size)})` }, { transform: "scale(1.04)", offset: .6 }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+    menu.animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+  menu.querySelector("button").focus({ preventScroll: true });
+  h.onclick = async e => {
+    const what = e.target.closest("[data-do]")?.dataset.do; if (!what) return e.target.closest(".menu") ? undefined : letGo();
+    const was = newest(cd), back = () => put(was).catch(() => {}); letGo();
+    try {
+      if (what === "gone") { await drop(was); toast(`Removed ${cd.title}`, back); }
+      else if (what === "top") { const top = !was.top; await put({ ...was, top }); toast(top ? `${cd.title} is marked as most wanted` : `${cd.title} is no longer most wanted`, back); }
+      else { if (what === "own") { $("#find").value = ""; openTab("own"); } await put({ ...was, status: what, added: Date.now() }); toast(what === "own" ? "Moved to your collection" : "Moved to your wishlist", back); }
+    } catch {}   // put and drop have said so already
+  };
+}
+{
+  const grid = $("#grid"); let timer = 0, soft = 0, at = null, on = null, lifted = 0;
+  const stop = () => { clearTimeout(timer); clearTimeout(soft); on?.classList.remove("held"); on = at = null; };
+  const start = (b, x, y) => {
+    stop(); on = b; at = { x, y }; soft = setTimeout(() => b.classList.add("held"), 130);
+    timer = setTimeout(() => {
+      const free = b.isConnected && $("#shade").hidden && !b.dataset.out; stop(); if (!free) return;
+      lifted = Infinity; if ($("#scroll").classList.contains("piled") && +b.dataset.i !== deck.front()) { deck.go(+b.dataset.i); b = $("#grid .cd.front"); } holdMenu(b);
+    }, 450);
+  };
+  grid.addEventListener("touchstart", e => { lifted = 0; const b = e.target.closest(".cd"), t = e.touches[0]; if (!b || e.touches.length > 1) return stop(); start(b, t.clientX, t.clientY); }, { passive: true });
+  grid.addEventListener("touchmove", e => {
+    if ($("#hold")) return e.cancelable && e.preventDefault();   // the finger is still down: nothing behind the options moves
+    const t = e.touches[0]; if (at && Math.hypot(t.clientX - at.x, t.clientY - at.y) > 9) stop();
+  }, { passive: false });
+  $("#scroll").addEventListener("scroll", stop, { capture: true, passive: true });
+  // letting go after holding is not a tap, on the CD or on the options
+  const end = e => { stop(); if (lifted === Infinity) { lifted = Date.now(); if (e.cancelable) e.preventDefault(); } };
+  grid.addEventListener("touchend", end); grid.addEventListener("touchcancel", end);
+  $("#app").addEventListener("click", e => { if (lifted === Infinity || Date.now() - lifted < 60) { e.stopPropagation(); e.preventDefault(); } }, true);
+  // a right click does the same on a computer
+  grid.addEventListener("contextmenu", e => { const b = e.target.closest(".cd"); if (!b) return; e.preventDefault(); if (!at && !$("#hold") && $("#shade").hidden && (!$("#scroll").classList.contains("piled") || +b.dataset.i === deck.front())) holdMenu(b); });
+}
 // ---------- events ----------
 $("#add").onclick = () => addSheet();
 $("#quick").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (visit !== null) { visit = null; $("#find").value = ""; draw(); } else part = "totals"; ({ pick: () => pickSheet(), stats: statsSheet, share: shareSheet })[b.id](); };
@@ -928,7 +983,7 @@ const ALONG = [["own"], ["want"], ["for", "gap"], ["for", "new"]];
 swiping($("#scroll"), () => $("#scroll"), d => ALONG[ALONG.findIndex(([t, k]) => t === tab && (!k || k === kind)) + d], ([t, k], side) => { if (k) kind = k; openTab(t, side); });
 document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
-addEventListener("keydown", e => { if (e.key === "Escape" && !$("#shade").hidden) leave(); });
+addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() : !$("#shade").hidden && leave(); });
 
 $("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
@@ -940,6 +995,6 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
   navigator.serviceWorker.addEventListener("controllerchange", () => { fresh = had; });
   // a new version is shown once the app is out of sight and nothing is half done
-  document.addEventListener("visibilitychange", () => { if (document.hidden && fresh && !sheet) location.reload(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && fresh && !sheet && !$("#hold")) location.reload(); });
 }
 }
