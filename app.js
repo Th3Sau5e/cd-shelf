@@ -130,21 +130,31 @@ function land() {
         { transform: "translateY(-170px) rotate(-9deg) scale(1.3)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.6)" }, { opacity: 1, offset: .2 },
         { transform: "none", opacity: 1, offset: .55, easing: "ease-out" }, { transform: "translateY(3px) scale(1.07,.93)", offset: .66 }, { transform: "translateY(-5px) scale(.98,1.02)", offset: .82 }, { transform: "none" }], { duration: 620, delay, fill: "backwards" });
       flash.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1)", offset: .25 }, { opacity: 0, transform: "scale(1.5)" }], { duration: 460, delay: delay + 330, fill: "both" }).finished.then(() => { flash.remove(); el.classList.remove("landing"); }).catch(() => {});
-      if (got) setTimeout(() => { if (el.isConnected) stars(el); }, delay + 360);
+      if (got) setTimeout(() => { if (el.isConnected) stars(el); }, delay + 330);
     });
   }, 90);
 }
-// a burst of stars for a CD you wanted and now have
+// A burst of stars for a CD you wanted and now have. All of them are drawn on one canvas from ready-made pictures:
+// a separate masked and shadowed element for each star was too much work for a phone. It goes by the clock, so a missed frame never slows it.
 function stars(el) {
-  const r = el.querySelector(".art").getBoundingClientRect(), box = document.createElement("div"), at = $("#app").getBoundingClientRect(); box.className = "stars"; box.setAttribute("aria-hidden", "true");
-  box.style.left = r.left - at.left + r.width / 2 + "px"; box.style.top = r.top - at.top + r.height / 2 + "px";
-  const colors = simple() ? ["var(--hot)", "var(--dim)", "var(--line)"] : ["var(--hot)", "#fff", "#ffe14d", "#7fe7ff", "#c9a2ff"], N = 30; let last;
-  for (let i = 0; i < N; i++) {
-    const s = document.createElement("i"), a = (i + Math.random() * .8) / N * Math.PI * 2, far = 90 + Math.random() * 150, size = 12 + Math.random() * 24, x = Math.cos(a) * far, y = Math.sin(a) * far, spin = Math.random() * 360 - 180;
-    s.style.cssText = `width:${size}px;height:${size}px;margin:${-size / 2}px;background:${colors[i % colors.length]}`; box.append(s);
-    last = s.animate([{ transform: "scale(0)", opacity: 1, easing: "cubic-bezier(.1,.8,.3,1)" }, { transform: `translate(${x}px,${y}px) rotate(${spin}deg) scale(1)`, opacity: 1, offset: .5, easing: "ease-in" }, { transform: `translate(${x * 1.1}px,${y * 1.1 + 70}px) rotate(${spin * 1.6}deg) scale(0)`, opacity: 0 }], { duration: 1150, delay: Math.random() * 120, fill: "both" });
-  }
-  $("#app").append(box); setTimeout(() => box.remove(), 1400);
+  const r = el.querySelector(".art").getBoundingClientRect(), at = $("#app").getBoundingClientRect(), SIZE = 440, LONG = 750, k = Math.min(2, devicePixelRatio || 1), probe = document.createElement("i"), c = document.createElement("canvas"), g = c.getContext("2d");
+  $("#app").append(probe); const color = v => { probe.style.color = v; return getComputedStyle(probe).color; };
+  const looks = (simple() ? ["var(--hot)", "var(--dim)", "var(--line)"] : ["var(--hot)", "#fff", "#ffe14d", "#7fe7ff", "#c9a2ff"]).map(v => {
+    const one = document.createElement("canvas"), d = one.getContext("2d"), n = one.width = one.height = 36 * k, m = n / 2, e = n * .46, q = n * .055;
+    d.beginPath(); for (let i = 0; i < 4; i++) { const t = i * Math.PI / 2, u = t + Math.PI / 4; d.lineTo(m + Math.cos(t) * e, m + Math.sin(t) * e); d.quadraticCurveTo(m + Math.cos(u) * q, m + Math.sin(u) * q, m + Math.cos(t + Math.PI / 2) * e, m + Math.sin(t + Math.PI / 2) * e); }
+    d.closePath(); d.fillStyle = color(v); d.fill(); d.lineWidth = k * .6; d.strokeStyle = "#0004"; d.stroke(); return one;
+  });
+  probe.remove(); c.className = "stars"; c.setAttribute("aria-hidden", "true"); c.width = c.height = SIZE * k;
+  c.style.cssText = `width:${SIZE}px;height:${SIZE}px;left:${r.left - at.left + r.width / 2 - SIZE / 2}px;top:${r.top - at.top + r.height / 2 - SIZE / 2}px`;
+  const all = Array.from({ length: 24 }, (x, i) => { const a = (i + Math.random() * .8) / 24 * Math.PI * 2, far = 80 + Math.random() * 115; return { x: Math.cos(a) * far, y: Math.sin(a) * far, size: 13 + Math.random() * 21, turn: Math.random() * 3 - 1.5, look: looks[i % looks.length] }; });
+  let from; $("#app").append(c);
+  requestAnimationFrame(function step(now) {
+    from ??= now; const t = (now - from) / LONG; if (t >= 1 || !c.isConnected) return c.remove();
+    const out = 1 - (1 - t) ** 4, size = Math.min(1, t * 6) * (t > .55 ? 1 - ((t - .55) / .45) ** 2 : 1);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    for (const s of all) { const w = s.size * size * k, a = s.turn * out; g.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), (SIZE / 2 + s.x * out) * k, (SIZE / 2 + s.y * out + 26 * t * t) * k); g.drawImage(s.look, -w / 2, -w / 2, w, w); }
+    requestAnimationFrame(step);
+  });
 }
 // buttons press in under the finger, bounce back, and the glossy ones catch the light; the tap itself is never delayed
 {
