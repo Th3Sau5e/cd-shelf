@@ -92,8 +92,9 @@ function newsSheet() {
 }
 async function settingsSheet() {
   sheet = { kind: "settings" };
-  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p><h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><p class="say" id="lastsave" role="status"></p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p><h3 id="about">App version</h3><p class="say" id="version" role="status"></p><button class="alt" id="check">Check for updates</button><button class="alt" id="news">What's new</button></div>`);
+  open(bar("Settings") + `<div class="body"><h3>How your CDs are shown</h3><div class="looks views">${VIEWS.map(([id, name]) => `<button type="button" data-view="${id}" aria-pressed="${id === shelfLook.view}"><svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">${SKETCH[id]}</svg>${name}</button>`).join("")}</div><div class="seg" id="sizes" role="group" aria-label="Size"></div><h3>Y2K themes</h3>${looks("y2k")}<h3>Simple themes</h3>${looks("simple")}<h3>Your own colors</h3><div class="own"><div class="looks"><button type="button" data-pick="own" aria-pressed="${look() === "own"}"><i data-look="own"></i>Mine</button></div><label>Main color<input id="own-main" type="color" value="${mine.main}"></label><label>Background<input id="own-back" type="color" value="${mine.back}"></label></div><div class="seg" role="group" aria-label="Style of your own theme"><button type="button" data-own="y2k" aria-pressed="${mine.style === "y2k"}">Y2K</button><button type="button" data-own="simple" aria-pressed="${mine.style === "simple"}">Simple</button></div><p class="note" style="margin:0">Text and button colors adjust so that you can always read them.</p>${lock.can ? `<h3>Lock screen (trial)</h3><p class="say">While you listen to a CD, show the song on the lock screen, with buttons to pause, skip and go back. For this your phone plays silence, so other music on it stops.</p><div class="seg" role="group" aria-label="Lock screen">${["Off", "On"].map((t, i) => `<button type="button" data-lock="${i}" aria-pressed="${lock.wanted() === !!i}">${t}</button>`).join("")}</div>` : ""}<h3>Backup</h3><p class="say">Your CDs are saved only on this phone. Save a backup now and then, so that you can get them back if you delete the app or change phones.</p><p class="say" id="lastsave" role="status"></p><button class="big" id="save" disabled>Getting it ready…</button><label>Restore from a backup file<input id="restore" type="file" accept=".json,application/json"></label><p class="note" id="bnote" role="alert" style="margin:0"></p><h3 id="about">App version</h3><p class="say" id="version" role="status"></p><button class="alt" id="check">Check for updates</button><button class="alt" id="news">What's new</button></div>`);
   versionPart();
+  $("#sheet").querySelectorAll("[data-lock]").forEach((b, _, all) => b.onclick = () => { if (!lock.choose(b.dataset.lock === "1")) toast("The choice could not be saved."); all.forEach(x => x.setAttribute("aria-pressed", lock.wanted() === (x.dataset.lock === "1"))); });
   const sizes = () => {
     const v = shelfLook.view, l = SIZED[v]; $("#sizes").hidden = !l; $("#sizes").innerHTML = (l || []).map((t, i) => `<button type="button" data-size="${i}" aria-pressed="${shelfLook.sizes[v] === i}">${t}</button>`).join("");
     $("#sheet").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
@@ -1007,7 +1008,7 @@ function progress(cd) {
 const write = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 function showPlaying() {
   const bar = $("#playing"), cd = onNow(), view = sheet?.kind === "playing" && $("#sheet .listen"); if (!ready) return;
-  bar.hidden = !cd; if (!cd) { bar.innerHTML = ""; delete bar.dataset.of; return; }
+  lock.sync(); bar.hidden = !cd; if (!cd) { bar.innerHTML = ""; delete bar.dataset.of; return; }
   const p = progress(cd), song = songNow(cd), of = [cd.id, cd.title, cd.artist, cover(cd), cd.discPhoto?.length, !!song].join("|");
   // over by itself once the whole album has played, with a little to spare; without a length, after three hours. A pause lasts half a day at most
   if (on.run && p.all && ran() > p.all + 3e4) return ended(cd, ran() > p.all + 6e5);
@@ -1030,7 +1031,54 @@ function showPlaying() {
   const al = view.querySelector(".slide-album"); al.setAttribute("aria-valuenow", song.n + 1); al.setAttribute("aria-valuetext", `${song.n + 1}. ${song.title}`);
   [...al.children].forEach((x, i) => { const v = `scaleX(${i < song.n ? 1 : i > song.n ? 0 : k.toFixed(3)})`; if (x.firstElementChild.style.transform !== v) x.firstElementChild.style.transform = v; });
 }
-setInterval(() => { if (on && !document.hidden) showPlaying(); }, 500);
+setInterval(() => { if (on && (!document.hidden || lock.live())) showPlaying(); }, 500);
+
+// ---------- the lock screen (a trial, off until it is turned on in Settings) ----------
+// A phone shows the song and its buttons only for an app that plays sound, and it puts the app to sleep otherwise. The CD plays elsewhere,
+// so the app plays silence: one track that goes round, never changed, because a locked iPhone may not start another one.
+const lock = (() => {
+  const can = "mediaSession" in navigator && "MediaMetadata" in window, ms = navigator.mediaSession; let el = null, url = "", told = "", where = null, set = false;
+  const wanted = () => { try { return can && localStorage.getItem("cd-shelf-lock") === "on"; } catch { return false; } };
+  const silence = () => {   // a minute of it, as a small sound file
+    const rate = 8000, size = rate * 60 * 2, b = new ArrayBuffer(44 + size), v = new DataView(b), say = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+    say(0, "RIFF"); v.setUint32(4, 36 + size, true); say(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); say(36, "data"); v.setUint32(40, size, true);
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  };
+  const jump = t => { const cd = onNow(), s = cd && songNow(cd); if (s) keepOn({ ...on, ran: Math.max(s.at, Math.min(s.end - 500, s.at + t * 1000)), run: on.run ? Date.now() : 0 }); };
+  // an iPhone forgets buttons that were set before the sound began, and shows "10 seconds" instead of skip when it is left to choose
+  const buttons = () => {
+    const songs = !!(onNow() && songNow(onNow())), acts = { play: () => { if (on && !on.run) pauseOn(); else play(); }, pause: () => { if (on?.run) pauseOn(); }, stop: null, seekbackward: null, seekforward: null, seekto: songs ? e => jump(e.seekTime) : null, previoustrack: songs ? () => skip(-1) : null, nexttrack: songs ? () => skip(1) : null };
+    for (const [k, f] of Object.entries(acts)) try { ms.setActionHandler(k, f); } catch {}
+  };
+  const play = () => el?.play().catch(() => {});   // not allowed before the first tap after opening the app: the next tap tries again
+  const off = () => {
+    if (!set) return; set = false; told = ""; where = null; el.pause(); el.removeAttribute("src"); el.load();
+    ms.metadata = null; ms.playbackState = "none"; try { ms.setPositionState(); } catch {} for (const k of ["play", "pause", "seekto", "previoustrack", "nexttrack"]) try { ms.setActionHandler(k, null); } catch {}
+    if (navigator.audioSession) try { navigator.audioSession.type = "auto"; } catch {}
+  };
+  const tell = (cd, song) => {
+    const pic = cover(cd) || "icon-512.png";
+    ms.metadata = new MediaMetadata({ title: song ? song.title : cd.title, artist: cd.artist, album: cd.title, artwork: [{ src: new URL(pic, location.href).href, sizes: "512x512" }] });
+  };
+  // called whenever the bar is drawn; it only talks to the phone when something changed
+  const sync = () => {
+    const cd = on && onNow(); if (!cd || !wanted()) return off(); if (scrub !== null) return;
+    const song = songNow(cd), key = [cd.id, cd.title, cd.artist, cover(cd), song?.n].join("|"), run = !!on.run;
+    if (!set) {
+      set = true; if (navigator.audioSession) try { navigator.audioSession.type = "playback"; } catch {}
+      if (!el) { el = document.createElement("audio"); el.loop = true; el.setAttribute("playsinline", ""); el.onplaying = () => { if (set) { buttons(); told = ""; where = null; sync(); } }; el.ontimeupdate = () => { if (document.hidden && on) showPlaying(); }; document.body.append(el); }
+      el.src = url ||= silence(); buttons();
+    }
+    if (told !== key) { told = key; where = null; tell(cd, song); buttons(); }
+    const state = run ? "playing" : "paused"; if (ms.playbackState !== state) { ms.playbackState = state; where = null; if (run) play(); else el.pause(); }
+    if (!song) { if (where === null) { where = 0; try { ms.setPositionState(); } catch {} } return; }
+    const t = Math.max(0, (ran() - song.at) / 1000), long = (song.end - song.at) / 1000, expect = where && where.t + (run ? (Date.now() - where.at) / 1000 : 0);
+    if (!where || Math.abs(expect - t) > 1.5) { where = { t, at: Date.now() }; try { ms.setPositionState({ duration: long, position: Math.min(t, long), playbackRate: 1 }); } catch {} }
+  };
+  const again = () => { if (set && on?.run && el.paused) play(); };
+  if (can) { document.addEventListener("click", again); document.addEventListener("visibilitychange", () => { if (!document.hidden) again(); }); }
+  return { can, wanted, sync, live: () => set, choose: v => { try { localStorage.setItem("cd-shelf-lock", v ? "on" : "off"); } catch { return false; } sync(); return true; } };
+})();
 document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
 function nowPlaying(cd) {
   const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
