@@ -389,12 +389,13 @@ function paint({ h, s, dark, lidH = h, lidS = s }) {
   for (const k in set) if (!plain || k.startsWith("lid")) $("#sheet").style.setProperty("--" + k, set[k]);
   if (!plain) $("#sheet").style.colorScheme = dark ? "dark" : "light";
 }
+const colors = pic => { try { const c = document.createElement("canvas"); c.width = c.height = 40; const x = c.getContext("2d"); x.drawImage(pic, 0, 0, 40, 40); return tint(x.getImageData(0, 0, 40, 40).data); } catch { return null; } };
 function booklet(cd) {
   $("#sheet").classList.add("page"); $("#sheet").insertAdjacentHTML("afterbegin", `<div class="paper"></div>`);
   let seed = 0; for (const ch of cd.artist + cd.title) seed = (seed * 31 + ch.codePointAt(0)) >>> 0;
   paint({ h: seed % 24 / 24, s: .45, dark: false });
   const img = $("#case .front img"), mine = sheet; if (!img) return;
-  const read = pic => { try { const c = document.createElement("canvas"); c.width = c.height = 40; const x = c.getContext("2d"); x.drawImage(pic, 0, 0, 40, 40); paint(tint(x.getImageData(0, 0, 40, 40).data)); } catch {} };
+  const read = pic => { const t = colors(pic); if (t) paint(t); };
   const small = shelf(cd)?.querySelector("img");
   if (small?.complete && small.naturalWidth) read(small); else img.decode().then(() => sheet === mine && read(img)).catch(() => {});
 }
@@ -403,7 +404,9 @@ function setTitle() {
   const box = $("#case .info"), b = $("#case .info b"), i = $("#case .info .when");
   for (let s = 28; s >= 14; s--) { b.style.fontSize = s + "px"; if (box.scrollHeight <= box.clientHeight && b.scrollWidth <= b.clientWidth && b.offsetHeight <= 76 && i.offsetTop - b.offsetTop - b.offsetHeight >= 28) break; }
 }
-const jewel = cd => { const known = CATALOG.find(c => same(c, cd)), disc = picture(cd.discPhoto) || known?.disc, pic = art(cd).replace(' loading="lazy"', ""); return `<button class="stage" id="case" aria-label="Open the case" aria-expanded="false"><span class="case"><span class="tray"><span class="disc${disc ? " real" : ""}">${disc ? `<span class="art"><img src="${esc(disc)}" alt=""></span>` : pic}</span></span><span class="lid"><span class="front">${pic}</span><span class="leaf"><span class="info"><b>${esc(cd.title)}</b><i>${esc(cd.artist)}</i><i class="when">${[esc(cd.year || ""), genres(cd).map((g, i, all) => `<span>${esc(g)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")].filter(Boolean).join(" · ")}</i></span></span></span></span></button><p class="tip" id="tip">Tap the case to open it</p>`; };
+const discOf = cd => { const disc = picture(cd.discPhoto) || CATALOG.find(c => same(c, cd))?.disc; return `<span class="disc${disc ? " real" : ""}">${disc ? `<span class="art"><img src="${esc(disc)}" alt=""></span>` : now(cd)}</span>`; };
+const now = cd => art(cd).replace(' loading="lazy"', "");   // a cover that is needed at once
+const jewel = cd => { const pic = now(cd); return `<button class="stage" id="case" aria-label="Open the case" aria-expanded="false"><span class="case"><span class="tray">${discOf(cd)}</span><span class="lid"><span class="front">${pic}</span><span class="leaf"><span class="info"><b>${esc(cd.title)}</b><i>${esc(cd.artist)}</i><i class="when">${[esc(cd.year || ""), genres(cd).map((g, i, all) => `<span>${esc(g)}${i < all.length - 1 ? "," : ""}</span>`).join(" ")].filter(Boolean).join(" · ")}</i></span></span></span></span></button><p class="tip" id="tip">Tap the case to open it</p>`; };
 // the small cover on the shelf that this CD came from, if it is on screen
 function shelf(cd) {
   const i = (tab === "for" ? picked : shown).findIndex(x => same(x, cd)), box = $("#scroll").getBoundingClientRect();
@@ -428,7 +431,7 @@ function openCase(cd, from) {   // from: where the cover is now, when it is not 
   const el = shelf(cd), ease = "cubic-bezier(.2,.7,.2,1)";
   if (!from) $("#shade").animate([clear, {}], { duration: 350 });
   else {   // the page it came from stays behind until this one has faded in, so the shelf does not show through
-    const old = document.createElement("div"); old.className = "behind"; Object.assign(old.style, from.page); $("#sheet").prepend(old); setTimeout(() => old.remove(), 400);
+    const old = document.createElement("div"); old.className = "behind"; Object.assign(old.style, from.page); old.append(from.glow); $("#sheet").prepend(old); setTimeout(() => old.remove(), 400);
   }
   around().forEach(x => x.animate(x.className === "paper" ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: x.className === "paper" ? 350 : 650 }));
   if (el || from) {
@@ -536,25 +539,37 @@ function pickOne(pool) {
   latest = [...latest.slice(-30), cd.id]; pool = { ...pool, only: own.length < 2 && !!pool.from };   // nothing else to pick there
   if (own.length < 2 || still()) detail(cd, pool); else roulette(own, cd, pool);
 }
-// The covers of owned CDs roll past sideways and stop on the picked one, which gets a small celebration and then opens. A tap skips the rolling.
+// The covers of owned CDs roll past in front of a big spinning disc: the middle one faces you, the others tilt away.
+// They stop on the picked one, whose own disc slides out in a glow of the cover's colour; then its page opens. A tap skips the rolling.
 async function roulette(own, cd, pool) {
-  sheet = { kind: "roulette" }; const mine = sheet, STEP = 162, FROM = 3, WIN = 22;
+  sheet = { kind: "roulette" }; const mine = sheet, FROM = 3, WIN = 22, LONG = 3400;
   // built outward from the winner, so that no cover comes again until all the others have been
   const row = (n, seed) => { const l = [...seed]; while (l.length < seed.length + n) { const near = l.slice(-(own.length - 1)), left = own.filter(x => !near.includes(x)); l.push(left[Math.floor(Math.random() * left.length)]); } return l.slice(seed.length); };
   const before = row(WIN, [cd]), after = row(4, [...before.slice(0, 3).reverse(), cd]), all = [...before.reverse(), cd, ...after];
-  open(bar(pool.from ? `Picking from ${esc(pool.from)}` : "Picking a CD") + `<div class="body roulette"><div class="reel" aria-hidden="true"><div class="roll">${all.map(x => `<span>${art(x).replace(' loading="lazy"', "")}</span>`).join("")}</div></div><p class="won" role="status"></p><p class="tip">Tap to skip</p></div>`);
+  open(`<div class="glow"></div>` + bar(pool.from ? `Picking from ${esc(pool.from)}` : "Picking a CD") + `<div class="body roulette"><div class="reel" aria-hidden="true"><div class="player"><i></i></div><div class="roll">${all.map((x, i) => `<span>${i === WIN ? `<span class="slide">${discOf(x)}</span>` : ""}${now(x)}</span>`).join("")}</div></div><p class="won" role="status"></p><p class="tip">Tap to skip</p></div>`);
   $("#sheet [data-close]").focus({ preventScroll: true });
-  const body = $("#sheet .body"), roll = body.querySelector(".roll"), won = roll.children[WIN], at = i => ({ transform: `translateX(${-i * STEP}px)` });
-  const spin = roll.animate([at(FROM), at(WIN)], { duration: 3400, easing: "cubic-bezier(.25,.3,.2,1)", fill: "both" }); spin.pause(); let skip = false;
-  body.onclick = () => { skip = true; spin.finish(); };
+  const body = $("#sheet .body"), roll = body.querySelector(".roll"), won = roll.children[WIN], cover = won.lastElementChild;
+  // When each quarter of a cover's step is reached: a short run-up, then slower and slower. From this, every movement is worked out
+  // beforehand and handed to the browser at once, so that the phone does not have to work it out while the covers move.
+  const UP = .12, K = 2.8, V = 1 / (UP / 2 + (1 - UP) / K), when = p => p < V * UP / 2 ? Math.sqrt(2 * UP * p / V) : 1 - (1 - UP) * Math.pow(Math.max(0, 1 - p) * K / (V * (1 - UP)), 1 / K);
+  const steps = Array.from({ length: (WIN - FROM) * 4 + 1 }, (x, i) => ({ at: FROM + i / 4, offset: Math.min(1, when(i / 4 / (WIN - FROM))) }));
+  const place = d => { const near = Math.max(-1, Math.min(1, d)), far = Math.abs(d - near) * Math.sign(d); return `translate3d(${near * 124 + far * 58}px,0,${-Math.abs(near) * 90 - Math.abs(far) * 14}px) rotateY(${-near * 56}deg)`; };
+  const play = (el, frames) => { const a = el.animate(frames, { duration: LONG, fill: "both" }); a.pause(); return a; };
+  const spin = play(body.querySelector(".player i"), steps.map(s => ({ offset: s.offset, transform: `rotate(${(s.at - WIN) * 75}deg)` })));
+  const moves = [spin, ...[...roll.children].map((el, i) => play(el, steps.filter((s, n) => !n || n === steps.length - 1 || Math.abs(i - s.at) <= 4.25).map(s => ({ offset: s.offset, transform: place(i - s.at) }))))];
+  let skip = false; body.onclick = () => { skip = true; moves.forEach(a => a.finish()); };
   // every cover is ready before it rolls, but a slow one is not waited for
   await Promise.race([Promise.all([...roll.querySelectorAll("img")].map(i => i.decode().catch(() => {}))), wait(500)]);
-  if (sheet !== mine) return; if (!skip) spin.play();
+  if (sheet !== mine) return; if (!skip) moves.forEach(a => a.play());
   await spin.finished.catch(() => {}); if (sheet !== mine) return;
+  const pic = cover.querySelector("img"), t = pic && !simple() && colors(pic), glow = $("#sheet .glow"), HOLD = 1650;
+  if (t) glow.style.setProperty("--lit", hsl(t.h, Math.max(t.s, .5), .55)); glow.classList.add("on");
   body.onclick = null; body.classList.add("done"); won.className = "win"; body.querySelector(".won").innerHTML = `<b>${esc(cd.title)}</b>${esc(cd.artist)}`;
-  won.animate([{ transform: "none" }, { transform: "scale(1.3) rotate(-4deg)", offset: .35 }, { transform: "scale(1.12) rotate(2deg)", offset: .65 }, { transform: "scale(1.18)" }], { duration: 520, easing: "ease-out" });
-  stars(won); await wait(1250); if (sheet !== mine) return;
-  const from = won.querySelector(".art").getBoundingClientRect(), { backgroundImage, backgroundColor } = getComputedStyle($("#sheet")); detail(cd, pool, { getBoundingClientRect: () => from, page: { backgroundImage, backgroundColor } });
+  won.animate([{ transform: "none" }, { transform: "translate3d(-20px,0,30px) scale(1.16) rotate(-3deg)", offset: .35 }, { transform: "translate3d(-48px,0,30px) scale(1.01) rotate(1deg)", offset: .7 }, { transform: "translate3d(-44px,0,30px) scale(1.04)" }], { duration: 560, easing: "ease-out", fill: "forwards" });
+  // the disc comes out, and is back in its case when the page opens
+  won.firstElementChild.animate([{ transform: "none", visibility: "visible", easing: "cubic-bezier(.2,.7,.2,1)" }, { transform: "translateX(56%) rotate(200deg)", offset: .45 }, { transform: "translateX(56%) rotate(215deg)", offset: .82, easing: "ease-in" }, { transform: "rotate(90deg)", visibility: "visible" }], { duration: HOLD - 150, delay: 150, fill: "forwards" });
+  stars(won); await wait(HOLD); if (sheet !== mine) return;
+  const from = cover.getBoundingClientRect(), { backgroundImage, backgroundColor } = getComputedStyle($("#sheet")); detail(cd, pool, { getBoundingClientRect: () => from, page: { backgroundImage, backgroundColor }, glow });
 }
 // ---------- collection stats ----------
 const tally = l => [...l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
