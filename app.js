@@ -260,6 +260,7 @@ function draw() {
   const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; $("#quick").hidden = picks; if (!picks) $("#pull").style.height = 0;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
   if (!ready) return;
+  showPlaying();
   if (picks) return drawPicks();
   const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = order();
   const place = deck.front(); if ($("#grid .deck")) frontId = shown[place]?.id;
@@ -555,8 +556,9 @@ async function photo(file) {
   return { photo: c.toDataURL("image/jpeg", .85) };
 }
 // Songs are kept in tracks.js by album id: a list of discs, each a list of [title, length in seconds].
+const discsOf = cd => (cd.release && cd.tracks) || CATALOG.find(c => same(c, cd))?.tracks || cd.tracks;
 function songs(cd) {
-  const known = CATALOG.find(c => same(c, cd)), discs = (cd.release && cd.tracks) || known?.tracks || cd.tracks;
+  const discs = discsOf(cd);
   if (!discs) return `<h3>Songs</h3><p class="note" id="nosongs" style="margin:0">No song list for this CD yet.</p>${cd.sample ? "" : `<button class="alt" id="lookup">Look up the songs</button>`}`;
   const all = discs.flat(), secs = all.reduce((t, x) => t + (x[1] || 0), 0), time = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   return `<h3>${all.length} songs${all.every(x => x[1]) ? `, ${Math.round(secs / 60)} minutes` : ""}</h3>` + discs.map((d, i) => (discs.length > 1 ? `<h4>Disc ${i + 1}</h4>` : "") + `<ol>${d.map(([t, s]) => `<li><span>${esc(t)}</span>${s ? `<time>${time(s)}</time>` : ""}</li>`).join("")}</ol>`).join("");
@@ -696,7 +698,7 @@ function previews(cd) {
 function detail(cd, chosen, from) {
   sheet = { kind: "cd" }; const own = cd.status === "own";
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
-    : own ? `<button class="big" id="hearing">I'm listening to this</button>${played(cd).length ? `<p class="tip">${heardLine(cd)}</p>` : ""}` : `<button class="big" id="move">I bought it, add to collection</button>`;
+    : own ? `<button class="big" id="hearing">${on?.id === cd.id ? "Now playing" : "I'm listening to this"}</button>${played(cd).length ? `<p class="tip">${heardLine(cd)}</p>` : ""}` : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
   open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${own && !cd.sample ? rating(cd) : ""}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   sheet.leave = () => closeCase(cd);
@@ -875,15 +877,56 @@ const daysAgo = t => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).s
 const dayName = t => { const n = daysAgo(t), d = new Date(t); return n < 1 ? "today" : n === 1 ? "yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); };
 const onThe = t => daysAgo(t) < 2 ? dayName(t) : "on " + dayName(t), heardLine = cd => `Played ${times(played(cd).length)}, last ${onThe(played(cd).at(-1))}`;
 const forget = (cd, t) => { const { plays, ...rest } = newest(cd), left = (plays || []).filter(x => x !== t); return put(left.length ? { ...rest, plays: left } : rest); };
+// The listen that is going on: which CD, when it began, since when it runs (0 while paused) and for how long it ran before that.
+// It is kept on this phone, so it goes on when the app is closed. The app cannot hear the CD: it only counts the time.
+let on = null; try { on = JSON.parse(localStorage.getItem("cd-shelf-now")); } catch {}
+const keepOn = next => { on = next; try { next ? localStorage.setItem("cd-shelf-now", JSON.stringify(next)) : localStorage.removeItem("cd-shelf-now"); } catch {} showPlaying(); };
+const ran = () => on.ran + (on.run ? Math.max(0, Date.now() - on.run) : 0), onNow = () => on && items.find(x => x.id === on.id && x.status === "own");
+const lengthOf = cd => { const l = (discsOf(cd) || []).flat(); return l.length && l.every(x => x[1]) ? l.reduce((t, x) => t + x[1], 0) * 1000 : 0; };
+const KEY = { pause: `<path d="M5 3h4v16H5zM13 3h4v16h-4z"/>`, play: `<path d="M5 2.5l14 8.5-14 8.5z"/>`, stop: `<rect x="4" y="4" width="14" height="14" rx="2"/>` }, keyIcon = k => `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${KEY[k]}</svg>`;
+const pauseOn = () => on && keepOn(on.run ? { ...on, ran: ran(), run: 0, seen: Date.now() } : { ...on, run: Date.now() });
+function stopOn(text = "Stopped") {
+  const cd = onNow(), was = on && { ...on, ran: ran() }; keepOn(null); if (sheet?.kind === "playing") leave();
+  if (cd) toast(`${text} ${cd.title}`, () => keepOn({ ...was, run: was.run ? Date.now() : 0 }));
+}
+// how far it is, in words and as a line; both are left out when the length of the album is not known
+function progress(cd) {
+  const all = lengthOf(cd), gone = Math.floor(ran() / 6e4), k = all ? Math.min(1, ran() / all) : 0;
+  return { all, k, words: (on.run ? "" : "Paused, ") + (all ? `${gone} of ${Math.round(all / 6e4)} min` : `${gone} min`) };
+}
+function showPlaying() {
+  const bar = $("#playing"), cd = onNow(), view = sheet?.kind === "playing" && $("#sheet .listen"); if (!ready) return;
+  bar.hidden = !cd; if (!cd) { bar.innerHTML = ""; delete bar.dataset.of; return; }
+  const p = progress(cd), of = [cd.id, cd.title, cd.artist, cover(cd), cd.discPhoto?.length].join("|");
+  // over by itself once the whole album has played, with a little to spare; without a length, after three hours. A pause lasts half a day at most
+  if (on.run ? ran() > (p.all ? p.all + 12e4 : 108e5) : Date.now() - (on.seen || on.at) > DAY / 2) { const late = ran() > (p.all || 108e5) + 6e5; keepOn(null); if (view) leave(); if (!late && !document.hidden) toast(`${cd.title} has finished`); return; }
+  if (bar.dataset.of !== of) {
+    bar.dataset.of = of; bar.innerHTML = `<button class="open"><span class="mini" aria-hidden="true">${discOf(cd)}</span><span><b>${esc(cd.title)}</b><small></small></span></button><button class="key" data-key="pause"></button><button class="key" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button><div class="far" aria-hidden="true"><i></i></div>`;
+    bar.querySelector(".open").onclick = () => nowPlaying(onNow()); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = () => stopOn();
+  }
+  bar.querySelector(".open").setAttribute("aria-label", `Now playing: ${cd.title} by ${cd.artist}. Open`); bar.querySelector("small").textContent = `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`;
+  for (const box of [bar, view]) if (box) {
+    box.classList.toggle("paused", !on.run); const b = box.querySelector("[data-key=pause]"), k = on.run ? "pause" : "play", far = box.querySelector(".far");
+    if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k) + (box === view ? on.run ? "Pause" : "Resume" : ""); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
+    far.hidden = !p.all; far.firstElementChild.style.transform = `scaleX(${p.k})`;
+  }
+  if (view) $("#gone").textContent = p.words;
+}
+setInterval(() => { if (on && !document.hidden) showPlaying(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
 function nowPlaying(cd) {
-  const was = newest(cd), last = played(was).at(-1), again = last && Date.now() - last < 30 * 6e4, at = again ? last : Date.now();   // opened again within half an hour: still the same listen
-  sheet = { kind: "playing" }; const me = sheet;
-  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
-  booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true });
+  const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
+  if (on?.id !== was.id) {
+    const again = last && Date.now() - last < 30 * 6e4, at = again ? last : Date.now(); on = { id: was.id, at, run: Date.now(), ran: 0 };   // begun again within half an hour: still the same listen
+    if (!again) saved = put({ ...was, plays: [...played(was), at] });
+  }
+  const at = on.at; sheet = { kind: "playing" }; const me = sheet;
+  open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><div class="far" aria-hidden="true"><i></i></div><p class="by" id="gone"></p><div class="keys"><button class="alt" data-key="pause"></button><button class="alt" data-key="stop">${keyIcon("stop")}Stop</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
+  booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on);
+  $("#sheet [data-key=pause]").onclick = pauseOn; $("#sheet [data-key=stop]").onclick = () => stopOn();
   if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
-  const say = t => { if (sheet === me) $("#since").textContent = t; }, saved = again ? Promise.resolve() : put({ ...was, plays: [...played(was), at] });
-  saved.then(() => say(`Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`)).catch(() => {});
-  $("#nolog").onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await saved; await forget(cd, at); say("This one is not in your diary."); b.remove(); $("#sheet [data-close]").focus({ preventScroll: true }); } catch { b.disabled = false; } };
+  saved.then(() => { if (sheet === me) $("#since").textContent = `Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`; }).catch(() => { if (on?.at === at) keepOn(null); if (sheet === me) leave(); });
+  $("#nolog").onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await saved; await forget(cd, at); keepOn(null); if (sheet === me) leave(); toast("This one is not in your diary"); } catch { b.disabled = false; } };
 }
 // the two cards for the diary in Stats
 function diaryPart(own, card) {

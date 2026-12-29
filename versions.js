@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.23", "2026-12-29", "A listening bar: keep using the app while a CD plays, and pause or stop it from there"],
   ["1.22", "2026-12-29", "Now playing: tap I'm listening to this on a CD, and its disc spins full screen", "A listening diary in Stats, with your most played CDs and the ones waiting for a listen"],
   ["1.21", "2026-12-29", "Settings shows the version, what is new, and a button to check for updates"],
   ["1.20", "2026-12-29", "Rate your CDs with up to five stars, and sort by Favorites"],
