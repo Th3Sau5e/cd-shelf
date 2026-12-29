@@ -32,6 +32,8 @@ function art(cd) {
   return `<span class="art">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : drawn(cd)}</span>`;
 }
 
+const STAR = "M11 3l2.4 5.2 5.6.7-4.1 3.9 1 5.6L11 15.6l-4.9 2.8 1-5.6L3 8.9l5.6-.7z";   // the outline of a star
+
 // ---------- saving ----------
 let CATALOG = [], SUGGEST = [];   // both come from a backup file
 let items = [], ready = false, sheet = null, tab = "own", toastTimer;
@@ -221,18 +223,26 @@ async function paintSpines() {
     await Promise.all(late.slice(i, i + 6).map(async ([el, cd, src]) => { try { const pic = new Image(); pic.src = src; await pic.decode(); const t = colors(pic); if (t) tints.set(src, t); spineInks.set(src, spineOf(pic)); dress(el, src); } catch {} }));
   }
 }
+// what the lists are sorted by. Only CDs you own have stars, so the wishlist does not offer that; it comes back on the collection
+let sorted = "new"; const byStars = $("#sort [value=stars]");
+function order() {
+  const s = $("#sort"); if (tab === "want") byStars.remove(); else if (!byStars.isConnected) s.append(byStars);
+  return s.value = tab === "want" && sorted === "stars" ? "new" : sorted;
+}
+const starred = n => `${n} star${n === 1 ? "" : "s"}`, few = c => c.stars ? `<span class="few" aria-hidden="true">${"★".repeat(c.stars)}</span>` : "";
 function draw() {
   $("#title").textContent = { own: "Collection", want: "Wishlist", for: "For you" }[tab];
   const picks = tab === "for"; $("#tools").hidden = $("#grid").hidden = picks; $("#picks").hidden = $("#kinds").hidden = !picks; $("#quick").hidden = picks; if (!picks) $("#pull").style.height = 0;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
   if (!ready) return;
   if (picks) return drawPicks();
-  const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = $("#sort").value;
+  const mine = items.filter(x => x.status === tab), q = norm($("#find").value), sort = order();
   const place = deck.front(); if ($("#grid .deck")) frontId = shown[place]?.id;
   shown = [...mine]
     .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
-  if (sort === "new") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
+  if (sort === "new" || sort === "stars") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
   else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])));
+  if (sort === "stars") shown.sort((a, b) => (b.stars || 0) - (a.stars || 0));   // the newest first among equals
   if (tab === "want") shown.sort((a, b) => !!b.top - !!a.top);   // most wanted first
   $("#quick").innerHTML = !mine.length ? "" : tab === "own" ? visit !== null && visit === $("#find").value ? `<button class="alt" id="stats">‹ Back to stats</button>` : `<button class="alt" id="pick">Pick a CD for me</button><button class="alt" id="stats">Stats</button>` : `<button class="alt" id="share">Share wishlist</button>`;
   const n = $("#note"); n.hidden = false;
@@ -243,9 +253,9 @@ function draw() {
   const view = tab === "own" && shown.length ? shelfLook.view : "grid", grid = $("#grid"), spine = view === "rack" || view === "tower", piled = view === "bin" || view === "flow";
   const seen = [sort, q].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
   grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
-  const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}</u>` : ""}</button>`).join("");
+  const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}${tab === "own" && c.stars ? `, ${starred(c.stars)}` : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}${few(c)}</u>` : view === "grid" && tab === "own" && sort === "stars" ? few(c) : ""}</button>`).join("");
   if (piled) {
-    grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${i + 1} of ${shown.length}</small>`)); const at = shown.findIndex(c => c.id === keep); deck.start(grid, view, at < 0 && keep ? Math.min(place, shown.length - 1) : at);   // when the front one was removed, the next one takes its place
+    grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${c.stars ? "★".repeat(c.stars) + " · " : ""}${i + 1} of ${shown.length}</small>`)); const at = shown.findIndex(c => c.id === keep); deck.start(grid, view, at < 0 && keep ? Math.min(place, shown.length - 1) : at);   // when the front one was removed, the next one takes its place
   } else grid.innerHTML = each;
   if (spine) paintSpines();
   if (iphone && !installed) { n.textContent = "First put this app on your Home Screen: tap Share, then Add to Home Screen. Open it from there before you add CDs."; n.hidden = false; }
@@ -663,12 +673,12 @@ function detail(cd, chosen, from) {
   const main = cd.sample ? `<div class="two"><button class="big" data-add="own">I own it</button><button class="alt" data-add="want">I want it</button></div>`
     : own ? "" : `<button class="big" id="move">I bought it, add to collection</button>`;
   const manage = cd.sample ? "" : `<h3>Manage this CD</h3>${cd.barcode ? `<p class="note" style="margin:0">${esc(["Barcode " + cd.barcode.replace(/^0/, ""), place(cd.place)].filter(Boolean).join(", "))}</p>` : ""}<label>Use your own cover photo<input id="swap" type="file" accept="image/*"></label><label>Use a photo of your disc (fill the frame with it)<input id="swapdisc" type="file" accept="image/*"></label>${own ? `<button class="alt" id="move">Move to wishlist</button>` : ""}<button class="alt" id="gone">Remove this CD</button>`;
-  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
+  open(bar(esc(cd.title)) + `<div class="body">${jewel(cd)}${chosen ? `<button class="big" id="another">${chosen.only ? "Spin all my CDs" : `Pick another${chosen.from ? ` from ${esc(chosen.from)}` : ""}`}</button>` : ""}${main}${own && !cd.sample ? rating(cd) : ""}${cd.status === "want" ? wishes(cd) : ""}<div id="hear"><button class="alt" id="play">Play song previews</button></div>${songs(cd)}${manage}</div>`);
   sheet.leave = () => closeCase(cd);
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { const was = newest(cd); close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(was)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
-  if (cd.status === "want") bindWishes(cd);
+  if (cd.status === "want") bindWishes(cd); else if (!cd.sample) bindRating(cd);
   if (chosen) { const mine = sheet; $("#another").onclick = () => { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
   previews(cd);
   if (cd.sample && cd.mbid && $("#nosongs")) {
@@ -830,6 +840,19 @@ function statsSheet() {
   };
   go(part);
 }
+// ---------- your rating: up to five stars ----------
+const rated = n => n ? `${n} of 5 stars` : "Tap a star to rate it";
+const rating = cd => `<div class="rate" role="group" aria-label="Your rating"><div>${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" aria-label="${starred(n)}" aria-pressed="${n === cd.stars}" class="${n <= (cd.stars || 0) ? "on" : ""}"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="${STAR}"/></svg></button>`).join("")}</div><p role="status">${rated(cd.stars)}</p></div>`;
+function bindRating(cd) {
+  const box = $("#sheet .rate"), all = [...box.querySelectorAll("button")];
+  const show = n => { all.forEach((b, i) => { b.classList.toggle("on", i < n); b.setAttribute("aria-pressed", i + 1 === n); }); box.lastElementChild.textContent = rated(n); };
+  all.forEach((b, i) => b.onclick = async () => {
+    const was = newest(cd), old = was.stars || 0, n = old === i + 1 ? 0 : i + 1; show(n);   // the same star again takes the rating away
+    if (!still()) all.slice(0, n).forEach((x, k) => x.firstElementChild.animate([{ transform: "scale(.6)" }, { transform: "scale(1.3) rotate(8deg)", offset: .5 }, { transform: "none" }], { duration: 300, delay: k * 45, easing: "ease-out", fill: "backwards" }));
+    if (n === 5 && !still()) stars(b);
+    const { stars: gone, ...rest } = was; try { await put(n ? { ...rest, stars: n } : rest); cd.stars = n || undefined; } catch { show(old); }
+  });
+}
 // ---------- wishlist: most wanted, price and notes ----------
 const wishes = cd => `<div class="wish"><button type="button" class="alt" id="top" aria-pressed="${!!cd.top}"><span aria-hidden="true">★</span> Most wanted</button><label>Price<input id="w-price" maxlength="40" placeholder="Such as $12" value="${esc(cd.price)}"></label><label>Notes<textarea id="w-note" maxlength="500" rows="2" placeholder="Such as where you saw it">${esc(cd.note)}</textarea></label></div>`;
 function bindWishes(cd) {
@@ -974,7 +997,7 @@ async function lookUp(code, status) {
 }
 
 // ---------- tap and hold: a few quick options for a CD ----------
-const HOLD_ICON = { own: `<path d="M4 11.5l4.5 4.5L18 6.5"/>`, want: `<path d="M11 18S3.5 13.6 3.5 8.6A3.9 3.9 0 0 1 11 7a3.9 3.9 0 0 1 7.5 1.6C18.5 13.6 11 18 11 18z"/>`, top: `<path d="M11 3l2.4 5.2 5.6.7-4.1 3.9 1 5.6L11 15.6l-4.9 2.8 1-5.6L3 8.9l5.6-.7z"/>`, gone: `<path d="M4 6h14M9 6V4h4v2M6 6l.8 12h8.4L16 6M9.5 9.5v5M12.5 9.5v5"/>` };
+const HOLD_ICON = { own: `<path d="M4 11.5l4.5 4.5L18 6.5"/>`, want: `<path d="M11 18S3.5 13.6 3.5 8.6A3.9 3.9 0 0 1 11 7a3.9 3.9 0 0 1 7.5 1.6C18.5 13.6 11 18 11 18z"/>`, top: `<path d="${STAR}"/>`, gone: `<path d="M4 6h14M9 6V4h4v2M6 6l.8 12h8.4L16 6M9.5 9.5v5M12.5 9.5v5"/>` };
 function letGo() {
   const h = $("#hold"); if (!h) return; h.remove(); $("#main").inert = !$("#shade").hidden; (h.from?.isConnected ? h.from : $("#add")).focus({ preventScroll: true });
 }
@@ -1040,7 +1063,7 @@ $("#grid").onclick = async e => {
   await wait(170); if (b.isConnected && $("#shade").hidden) detail(cd); out.cancel(); delete b.dataset.out;
 };
 $("#grid").addEventListener("touchstart", e => { if (e.target.closest(".flow")) e.stopPropagation(); }, { passive: true });   // sideways goes through the covers here, not the tabs
-$("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = draw;
+$("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = e => { sorted = e.target.value; $("#scroll").scrollTop = 0; draw(); };
 function openTab(to, side = 0) {
   tab = to; spinUntil = 0; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); }
   slideIn($("#scroll"), side);

@@ -170,6 +170,9 @@ input[type=file]{padding:9px 12px;font-size:14px}
 .disc .art{height:100%;border-radius:50%;box-shadow:none}
 .disc::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,#26252a 0 6%,#8b8d96 6.5% 8%,#e4e6ec 8.5% 17%,#a9acb6 17.5% 18.5%,#0000 19%),conic-gradient(from 20deg,#fff0 0 8%,#ffffff59 13%,#fff0 19% 55%,#ffffff4d 62%,#fff0 69%)}
 .disc.real::after{background:conic-gradient(from 20deg,#fff0 0 8%,#ffffff2e 13%,#fff0 19% 55%,#ffffff26 62%,#fff0 69%)}
+/* stars: five to tap on the page of a CD, and small ones in the lists */
+.rate{display:grid;justify-items:center;gap:0}.rate div{display:flex}.rate button{width:52px;height:50px;display:grid;place-items:center}.rate svg{width:34px;height:34px;fill:none;stroke:var(--dim);stroke-width:1.5;stroke-linejoin:round}.rate .on svg{fill:var(--hot);stroke:var(--hot)}.rate p{margin:0;font-size:14px;color:var(--dim)}
+.few{display:block;margin-top:2px;height:16px;font:13px/16px system-ui,sans-serif;letter-spacing:1px;color:var(--tag,var(--hot))}.list u{text-align:right}.list u .few{margin:0 -1px 0 0}
 .tip{margin:-6px 0 0;text-align:center;font-size:14px;color:var(--dim)}
 .lid{transform-origin:0 50%;transform:translateZ(1px);transform-style:preserve-3d;-webkit-transform-style:preserve-3d;transition:transform .7s cubic-bezier(.3,.1,.2,1)}
 .open .lid{transform:translateZ(1px) rotateY(-180deg)}
@@ -240,7 +243,7 @@ input[type=file]{padding:9px 12px;font-size:14px}
 <div id="app">
  <div id="main">
   <header><div class="top"><h1 id="title">Collection</h1><span class="tops"><button class="plus gear" id="gear" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M3 6h7M16 6h3M3 16h3M12 16h7"/><circle cx="13" cy="6" r="2.6"/><circle cx="9" cy="16" r="2.6"/></svg></button><button class="plus" id="add" aria-label="Add a CD"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M11 3v16M3 11h16"/></svg></button></span></div>
-  <div class="tools" id="tools"><input id="find" type="search" placeholder="Search your CDs" aria-label="Search your CDs"><select id="sort" aria-label="Sort by"><option value="new">Newest</option><option value="artist">Artist</option><option value="title">Title</option></select></div><div class="seg" id="kinds" role="group" aria-label="Kind of suggestions" hidden><button data-kind="gap" aria-pressed="true">Artists you own</button><button data-kind="new" aria-pressed="false">New artists</button></div></header>
+  <div class="tools" id="tools"><input id="find" type="search" placeholder="Search your CDs" aria-label="Search your CDs"><select id="sort" aria-label="Sort by"><option value="new">Newest</option><option value="artist">Artist</option><option value="title">Title</option><option value="stars">Favorites</option></select></div><div class="seg" id="kinds" role="group" aria-label="Kind of suggestions" hidden><button data-kind="gap" aria-pressed="true">Artists you own</button><button data-kind="new" aria-pressed="false">New artists</button></div></header>
   <div id="scroll"><div id="pull" role="status"><i></i><span class="unseen"></span></div><p class="note" id="note" role="status">Opening your CDs…</p><div id="quick" hidden></div><div id="grid"></div><div id="picks" hidden></div></div>
   <nav aria-label="Lists"><button data-tab="own" aria-pressed="true">Collection</button><button data-tab="want" aria-pressed="false">Wishlist</button><button data-tab="for" aria-pressed="false">For you</button></nav>
  </div>
