@@ -196,6 +196,18 @@ function setOff() {
   }
   for (const [el, from] of todo) el.animate([from, {}], { duration: 460, delay: Math.min(n++, 12) * 14, easing: "cubic-bezier(.3,.8,.25,1)", fill: "backwards" });
 }
+// The number of CDs rolls up or down to the new one, once it can be seen. Each list remembers the number that was seen last.
+const counted = {}; let toRoll = null;
+function rollCount(n, plain) { toRoll = plain ? { tab, n } : null; if ($("#shade").hidden) roll(); }
+function roll() {
+  const r = toRoll; toRoll = null; if (!r || r.tab !== tab) return; const was = counted[tab]; counted[tab] = r.n; if (was === undefined || was === r.n || !was || !r.n || still() || document.hidden) return;
+  const note = $("#note"), text = note.textContent, rest = text.slice(String(r.n).length), up = r.n > was ? 1 : -1, o = { duration: 420, delay: 120, easing: "cubic-bezier(.3,.8,.3,1)", fill: "both" }; if (!text.startsWith(r.n + " CD")) return;
+  note.innerHTML = `<span class="count"><span>${r.n}</span><span class="was" aria-hidden="true">${was}</span></span>${esc(rest)}`; const [now, old] = note.firstElementChild.children;
+  old.animate([{ translate: "0 0" }, { translate: `0 ${up * -100}%` }], o); now.animate([{ translate: `0 ${up * 100}%` }, { translate: "0 0" }], o).finished.catch(() => {}).then(() => { if (now.isConnected) note.textContent = text; });
+}
+// Covers from a search or a suggestion fade in the first time they are there. Nothing hides them before that, so none can stay invisible.
+const seenPics = new Set();
+document.addEventListener("load", e => { const i = e.target; if (i.tagName !== "IMG" || seenPics.has(i.src) || !i.closest("#res,#web,#picks,#hit")) return; seenPics.add(i.src); if (!still()) i.animate([{ opacity: 0, scale: "1.05" }, { opacity: 1, scale: "1" }], { duration: 320, easing: "ease-out" }); }, true);
 // the highlight glides from one tab to the other
 function slideTab(a, b) {
   const nav = b.parentElement, old = nav.querySelector(".slip"), from = old ? old.getBoundingClientRect().left - nav.getBoundingClientRect().left : a.offsetLeft; old?.remove(); if (still()) return nav.classList.remove("sliding");
@@ -324,11 +336,15 @@ function draw() {
   if (picks) return drawPicks();
   const mine = items.filter(x => x.status === tab), chosen = tab === "own" ? filters(mine) : [], q = norm($("#find").value), sort = order();
   const place = deck.front(); if ($("#grid .deck")) frontId = shown[place]?.id;
-  shown = [...mine]
+  // a song only counts from the beginning of a word, and not for what was tapped in Stats, which is a genre, an artist or a decade
+  const said = visit === null ? plainWords(q) : "", bySong = new Map(), hasSong = x => { if (said.length < (/[a-z0-9]/.test(said) ? 3 : 1)) return false; const s = (discsOf(x) || []).flat().find(s => (" " + plainWords(s[0])).includes(" " + said)); if (s) bySong.set(x.id, s[0]); return !!s; };
+  // what was tapped in Stats shows just the CDs that were counted there: Pop is not K-pop
+  const exact = visit === null ? [] : mine.filter(x => norm(x.artist) === q || genres(x).some(g => norm(g) === q));
+  shown = (exact.length ? exact : [...mine])
     .filter(x => chosen.every(f => f[2](x)))
-    .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q));
+    .filter(x => norm(x.title + " " + x.artist + " " + x.genre + " " + genres(x).join(" ") + (+x.year ? ` ${x.year} ${Math.floor(x.year / 10) * 10}s` : "")).includes(q) || hasSong(x));
   if (sort === "new" || sort === "stars") shown.sort((a, b) => (b.added || 0) - (a.added || 0));
-  else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])));
+  else shown.sort((a, b) => norm(a[sort]).localeCompare(norm(b[sort])) || (sort === "artist" ? (+a.year || 9999) - (+b.year || 9999) || norm(a.title).localeCompare(norm(b.title)) : 0));   // the CDs of one artist from the oldest to the newest
   if (sort === "stars") shown.sort((a, b) => (b.stars || 0) - (a.stars || 0));   // the newest first among equals
   if (tab === "want") shown.sort((a, b) => !!b.top - !!a.top);   // most wanted first
   $("#filter").hidden = tab !== "own" || !mine.length; const count = $("#filter b"); count.hidden = !chosen.length; count.textContent = chosen.length; $("#filter").setAttribute("aria-label", chosen.length ? `Filters, ${chosen.length} on` : "Filters");
@@ -337,12 +353,13 @@ function draw() {
   const n = $("#note"); n.hidden = false;
   n.textContent = !mine.length ? (tab === "own" ? "No CDs here yet. Tap + to add one you own, or restore a backup in Settings." : "Nothing on your wishlist. Tap + to add a CD you want.")
     : !shown.length ? chosen.length ? q ? "None of your CDs match that search and these filters." : "None of your CDs fit these filters." : "None of your CDs match that search."
-    : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs");
+    : (shown.length < mine.length ? shown.length + " of " : "") + mine.length + (mine.length === 1 ? " CD" : " CDs") + (bySong.size ? bySong.size === 1 ? `. “${[...bySong.values()][0]}” is on ${shown.length === 1 ? "this one" : shown.find(c => bySong.has(c.id)).title}` : `, ${bySong.size} found by a song` : "");
+  rollCount(mine.length, !q && !chosen.length);
   // the wishlist is always a grid; a search that finds nothing needs no shelf
   const view = tab === "own" && shown.length ? shelfLook.view : "grid", grid = $("#grid"), spine = view === "rack" || view === "tower", piled = view === "bin" || view === "flow";
   const seen = [sort, q, JSON.stringify(only)].join("|"), keep = seen === lastSeen ? frontId : null; lastSeen = seen;   // the same CD stays in front, unless you search or sort
   grid.className = view; grid.dataset.size = tab === "own" ? shelfLook.sizes[view] ?? 1 : 1; $("#scroll").classList.toggle("piled", piled);
-  const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}${tab === "own" && c.stars ? `, ${starred(c.stars)}` : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b><i>${esc(c.artist)}</i>${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}${few(c)}</u>` : view === "grid" && tab === "own" && sort === "stars" ? few(c) : ""}</button>`).join("");
+  const each = shown.map((c, i) => `<button class="cd${spine ? ` spine v${inkOf(c) % 3}` : ""}" data-i="${i}" aria-label="${esc(c.title)} by ${esc(c.artist)}${tab === "want" && c.top ? ", most wanted" : ""}${tab === "own" && c.stars ? `, ${starred(c.stars)}` : ""}">${spine ? `<span class="print"></span>` : piled ? now(c) : art(c)}${tab === "want" && c.top ? `<em aria-hidden="true">★</em>` : ""}${piled ? "" : `${spine ? `<span class="line">` : ""}<b>${esc(c.title)}</b>${bySong.has(c.id) && !spine ? `<i class="hit">♪ ${esc(bySong.get(c.id))}</i>` : `<i>${esc(c.artist)}</i>`}${spine ? "</span>" : ""}`}${view === "list" ? `<u>${esc(c.year || "")}${few(c)}</u>` : view === "grid" && tab === "own" && sort === "stars" ? few(c) : ""}</button>`).join("");
   if (piled) {
     grid.innerHTML = deck.html(view, each, shown.map((c, i) => `<b>${esc(c.title)}</b>${esc(c.artist)}<small>${c.stars ? "★".repeat(c.stars) + " · " : ""}${i + 1} of ${shown.length}</small>`)); const at = shown.findIndex(c => c.id === keep); deck.start(grid, view, at < 0 && keep ? Math.min(place, shown.length - 1) : at);   // when the front one was removed, the next one takes its place
   } else grid.innerHTML = each;
@@ -569,7 +586,7 @@ function sink(y = 0) {
 }
 function close() { $("#player")?.remove();   // stops the music
   landed();
-  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; rise(); setOff(); land(); (opener?.isConnected ? opener : $("#add")).focus({ preventScroll: true }); }
+  document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); $("#shade").hidden = true; $("#main").inert = false; sheet = null; rise(); setOff(); roll(); land(); (opener?.isConnected ? opener : $("#add")).focus({ preventScroll: true }); }
 const bar = t => `<div class="bar"><h2 id="sh">${t}</h2><button class="link" data-close>Close</button></div>`;
 const seg = s => `<div class="seg" role="group" aria-label="Which list"><button type="button" data-st="own" aria-pressed="${s === "own"}">I own it</button><button type="button" data-st="want" aria-pressed="${s === "want"}">I want it</button></div>`;
 function bindSeg(after) {
@@ -653,12 +670,14 @@ async function photo(file) {
   return { photo: c.toDataURL("image/jpeg", .85) };
 }
 // Songs are kept in tracks.js by album id: a list of discs, each a list of [title, length in seconds].
+const plainWords = s => norm(s).replace(/['’‘`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const discsOf = cd => (cd.release && cd.tracks) || CATALOG.find(c => same(c, cd))?.tracks || cd.tracks;
 function songs(cd) {
   const discs = discsOf(cd);
   if (!discs) return `<h3>Songs</h3><p class="note" id="nosongs" style="margin:0">No song list for this CD yet.</p>${cd.sample ? "" : `<button class="alt" id="lookup">Look up the songs</button>`}`;
   const all = discs.flat(), secs = all.reduce((t, x) => t + (x[1] || 0), 0), time = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  return `<h3>${all.length} songs${all.every(x => x[1]) ? `, ${Math.round(secs / 60)} minutes` : ""}</h3>` + discs.map((d, i) => (discs.length > 1 ? `<h4>Disc ${i + 1}</h4>` : "") + `<ol>${d.map(([t, s]) => `<li><span>${esc(t)}</span>${s ? `<time>${time(s)}</time>` : ""}</li>`).join("")}</ol>`).join("");
+  const go = cd.status === "own" && !cd.sample && lengthOf(cd); let at = 0;   // the player needs to know how long every song is
+  return `<h3>${all.length} songs${all.every(x => x[1]) ? `, ${Math.round(secs / 60)} minutes` : ""}</h3>${go ? `<p class="note" style="margin:0">Tap a song to start listening there.</p>` : ""}` + discs.map((d, i) => (discs.length > 1 ? `<h4>Disc ${i + 1}</h4>` : "") + `<ol>${d.map(([t, s]) => go ? `<li class="go"><button type="button" data-from="${at++}" aria-label="Listen from ${esc(t)}, ${time(s)}"><span>${esc(t)}</span><time>${time(s)}</time><svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg></button></li>` : `<li><span>${esc(t)}</span>${s ? `<time>${time(s)}</time>` : ""}</li>`).join("")}</ol>`).join("");
 }
 // ---------- jewel case ----------
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -802,7 +821,7 @@ function detail(cd, chosen, from) {
   $("#sheet [data-close]").focus({ preventScroll: true }); booklet(cd); setTitle(); openCase(cd, from);
   const go = async (next, text) => { const was = newest(cd); close(); try { await put(next); if (cd.sample) { covers(); findMore(); complete(next.id); } toast(text, () => (cd.sample ? drop(next) : put(was)).catch(() => {})); } catch {} };
   $("#sheet").querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const c = entry(cd); go({ ...c, status: b.dataset.add, added: Date.now() }, `Added ${cd.title}`); });
-  if (own && !cd.sample) $("#hearing").onclick = () => nowPlaying(cd);
+  if (own && !cd.sample) { $("#hearing").onclick = () => nowPlaying(cd); $("#sheet").querySelectorAll("[data-from]").forEach(b => b.onclick = () => nowPlaying(cd, false, +b.dataset.from)); }
   if (cd.status === "want") bindWishes(cd); else if (!cd.sample) bindRating(cd);
   if (chosen) { const mine = sheet; $("#another").onclick = () => { document.querySelectorAll(".away").forEach(x => x.classList.remove("away")); pickOne(chosen.only ? EVERY : chosen); }; setTimeout(() => { if (sheet === mine && !$("#case .case").classList.contains("open")) $("#case").click(); }, still() ? 0 : 950); }
   previews(cd);
@@ -1021,6 +1040,16 @@ const keepOn = next => { on = next; scrub = null; try { next ? localStorage.setI
 const ran = () => (scrub !== null && !$("#shade").hidden && $("#sheet .held") ? scrub : null) ?? on.ran + (on.run ? Math.max(0, Date.now() - on.run) : 0), onNow = () => on && items.find(x => x.id === on.id && x.status === "own");
 const lengthOf = cd => { const l = (discsOf(cd) || []).flat(); return l.length && l.every(x => x[1]) ? l.reduce((t, x) => t + x[1], 0) * 1000 : 0; };
 const KEY = { pause: `<path d="M5 3h4v16H5zM13 3h4v16h-4z"/>`, play: `<path d="M5 2.5l14 8.5-14 8.5z"/>`, stop: `<rect x="4" y="4" width="14" height="14" rx="2"/>`, next: `<path d="M3 3.5L13.5 11 3 18.5zM15 3.5h3.5v15H15z"/>`, back: `<path d="M19 3.5L8.5 11 19 18.5zM3.5 3.5H7v15H3.5z"/>` }, keyIcon = k => `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${KEY[k]}</svg>`;
+// the two bars of pause grow together into the triangle of play, and back
+const HALVES = { pause: [5,3, 9,3, 9,19, 5,19, 13,3, 17,3, 17,19, 13,19], play: [5,2.5, 12.1,6.8, 12.1,15.2, 5,19.5, 12,6.75, 19,11, 19,11, 12,15.25] };
+function morph(b, to, had) {
+  cancelAnimationFrame(b.frame); if (!had || still() || document.hidden) { b.shape = null; b.innerHTML = keyIcon(to); return; }
+  const a = b.shape || HALVES[had], z = HALVES[to]; let from; b.innerHTML = keyIcon(had); const p = b.querySelector("path");
+  const step = t => {
+    from ??= t; const k = Math.min(1, (t - from) / 200), e = 1 - (1 - k) ** 3; if (k === 1 || !b.isConnected) { b.shape = null; b.innerHTML = keyIcon(to); return; }
+    const s = b.shape = a.map((v, i) => +(v + (z[i] - v) * e).toFixed(2)), half = i => `M${s[i]} ${s[i + 1]}L${s.slice(i + 2, i + 8).join(" ")}z`; p.setAttribute("d", half(0) + half(8)); b.frame = requestAnimationFrame(step);
+  }; b.shape = a; b.frame = requestAnimationFrame(step);
+}
 const pauseOn = () => on && keepOn(on.run ? { ...on, ran: ran(), run: 0, seen: Date.now() } : { ...on, run: Date.now() });
 // Which song it is by now, from the lengths of the songs; null when they are not known. at: when that song begins
 function songNow(cd) {
@@ -1154,7 +1183,7 @@ function showPlaying() {
   if (due && $("#shade").hidden) rise(); songName(bar.querySelector("b"), song ? song.title : cd.title, song ? song.n : 0, cd.id); write(bar.querySelector("small"), song ? `${on.run ? "" : "Paused, "}${mmss(ran() - song.at)} / ${mmss(song.end - song.at)}, ${cd.title}` : `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`);
   for (const box of [bar, view]) if (box) {
     box.classList.toggle("paused", !on.run); const b = box.querySelector("[data-key=pause]"), k = on.run ? "pause" : "play", far = box.querySelector(".far");
-    if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
+    if (b.dataset.is !== k) { const had = b.dataset.is; b.dataset.is = k; morph(b, k, had); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
     far.hidden = !p.all || box === view; far.firstElementChild.style.transform = `scaleX(${p.k.toFixed(4)})`;
   }
   platter.turn(!!on.run, [bar, view]);
@@ -1271,12 +1300,13 @@ const lock = (() => {
   return { can, wanted, sync, live: () => set, choose: v => { try { localStorage.setItem("cd-shelf-lock", v ? "on" : "off"); } catch { return false; } sync(); return true; } };
 })();
 document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
-function nowPlaying(cd, grow) {
+function nowPlaying(cd, grow, song = -1) {
   const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
   if (on?.id !== was.id) {
     const again = last && Date.now() - last < 30 * 6e4, at = again ? last : Date.now(); on = { id: was.id, at, run: Date.now(), ran: 0 };   // begun again within half an hour: still the same listen
     if (!again) saved = put({ ...was, plays: [...played(was), at] });
   }
+  if (song >= 0) on = { ...on, run: Date.now(), ran: discsOf(was).flat().slice(0, song).reduce((t, x) => t + x[1] * 1000, 0) };
   const at = on.at; sheet = { kind: "playing" }; const me = sheet;
   open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="song" id="song"></p>${songNow(was) ? `<div class="track-time"><div class="slide-song" role="slider" tabindex="0" aria-label="Place in the song" aria-valuemin="0"><u></u><i></i><em></em></div><span id="t-now"></span><span id="t-all"></span></div><div class="slide-album" role="slider" tabindex="0" aria-label="Song on the album" aria-valuemin="1" aria-valuemax="${songNow(was).of}">${discsOf(was).flat().map(x => `<s style="flex-grow:${x[1]}"><i></i></s>`).join("")}</div>` : ""}<div class="far" aria-hidden="true" hidden><i></i></div><p class="tip" id="gone"></p><div class="keys">${songNow(was) ? `<button class="alt" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="alt" data-key="pause"></button>${songNow(was) ? `<button class="alt" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="alt" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
   booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on); sliders(was);
@@ -1466,13 +1496,13 @@ async function lookUp(code, status) {
 }
 
 // ---------- tap and hold: a few quick options for a CD ----------
-const HOLD_ICON = { own: `<path d="M4 11.5l4.5 4.5L18 6.5"/>`, want: `<path d="M11 18S3.5 13.6 3.5 8.6A3.9 3.9 0 0 1 11 7a3.9 3.9 0 0 1 7.5 1.6C18.5 13.6 11 18 11 18z"/>`, top: `<path d="${STAR}"/>`, gone: `<path d="M4 6h14M9 6V4h4v2M6 6l.8 12h8.4L16 6M9.5 9.5v5M12.5 9.5v5"/>` };
+const HOLD_ICON = { listen: `<path d="M6 3.5L18 11 6 18.5z"/>`, own: `<path d="M4 11.5l4.5 4.5L18 6.5"/>`, want: `<path d="M11 18S3.5 13.6 3.5 8.6A3.9 3.9 0 0 1 11 7a3.9 3.9 0 0 1 7.5 1.6C18.5 13.6 11 18 11 18z"/>`, top: `<path d="${STAR}"/>`, gone: `<path d="M4 6h14M9 6V4h4v2M6 6l.8 12h8.4L16 6M9.5 9.5v5M12.5 9.5v5"/>` };
 function letGo() {
   const h = $("#hold"); if (!h) return; h.remove(); $("#main").inert = !$("#shade").hidden; (h.from?.isConnected ? h.from : $("#add")).focus({ preventScroll: true });
 }
 function holdMenu(b) {
   const cd = shown[+b.dataset.i], own = tab === "own", app = $("#app").getBoundingClientRect(), t = (b.querySelector(".art") || b).getBoundingClientRect(); if (!cd) return; quiet();
-  const rows = [own ? ["want", "Move to wishlist"] : ["own", "I bought it"], ...(own ? [] : [["top", cd.top ? "Not most wanted" : "Most wanted"]]), ["gone", own ? "Remove from collection" : "Remove from wishlist"]];
+  const rows = [...(own ? [["listen", on?.id === cd.id ? "Now playing" : "Listen"]] : []), own ? ["want", "Move to wishlist"] : ["own", "I bought it"], ...(own ? [] : [["top", cd.top ? "Not most wanted" : "Most wanted"]]), ["gone", own ? "Remove from collection" : "Remove from wishlist"]];
   const h = document.createElement("div"); h.id = "hold"; h.from = b;
   h.innerHTML = `<div class="lift" aria-hidden="true">${now(cd)}</div><div class="menu" role="dialog" aria-modal="true" aria-label="${esc(cd.title)}"><p><b>${esc(cd.title)}</b><span>${esc(cd.artist)}</span></p>${rows.map(([id, w]) => `<button type="button" data-do="${id}"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOLD_ICON[id]}</svg>${w}</button>`).join("")}</div>`;
   $("#app").append(h); $("#main").inert = true;
@@ -1489,7 +1519,7 @@ function holdMenu(b) {
   menu.querySelector("button").focus({ preventScroll: true });
   h.onclick = async e => {
     const what = e.target.closest("[data-do]")?.dataset.do; if (!what) return e.target.closest(".menu") ? undefined : letGo();
-    const was = newest(cd), back = () => put(was).catch(() => {}); letGo();
+    const was = newest(cd), back = () => put(was).catch(() => {}); letGo(); if (what === "listen") return nowPlaying(was);
     try {
       if (what === "gone") { await drop(was); toast(`Removed ${cd.title}`, back); }
       else if (what === "top") { const top = !was.top; await put({ ...was, top }); toast(top ? `${cd.title} is marked as most wanted` : `${cd.title} is no longer most wanted`, back); }
