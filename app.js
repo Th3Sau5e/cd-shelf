@@ -521,6 +521,22 @@ function sink(y = 0) {
   const v = window.visualViewport; let was = 0;
   const fit = () => { const k = Math.max(0, Math.round(innerHeight - v.height)), open = k > 120 ? k : 0; if (open === was) return; document.documentElement.style.setProperty("--keys", open + "px"); if (!open) scrollTo(0, 0); was = open; };
   v?.addEventListener("resize", fit);
+  // An iPhone sometimes makes the page's window shorter by the strip around the clock, while the page keeps its height. The page can then slip up
+  // under the clock and stay there. Nothing here ever scrolls the page itself, so without a keyboard it is put back, and the app made to fit.
+  const app = $("#app"), root = document.documentElement, typing = () => document.activeElement?.matches("textarea,input:not([type=file],[type=color],[type=checkbox])");
+  const slipped = () => Math.max(scrollY, root.scrollTop, document.body.scrollTop, app.scrollTop, v?.offsetTop || 0) > 0;
+  const suit = () => { if (!v) return; app.style.height = ""; const d = app.offsetHeight - v.height; if (d > 1 && d < 120) app.style.height = Math.floor(v.height) + "px"; };
+  const level = () => {
+    if (document.hidden || finger || typing() || v && (v.scale !== 1 || innerHeight - v.height > 120) || !slipped()) return;
+    scrollTo(0, 0); root.scrollTop = document.body.scrollTop = app.scrollTop = 0;
+    suit();
+  };
+  const again = () => { if (app.style.height) suit(); for (const t of [0, 120, 500]) setTimeout(level, t); };   // the window has another size: measured afresh
+  // coming back to the app: one step down and up makes the phone look again at where the page is, also when it reports that nothing is wrong
+  const nudge = () => { if (document.hidden || finger || typing() || !iphone) return; root.style.minHeight = "calc(100% + 1px)"; scrollTo(0, 1); requestAnimationFrame(() => { scrollTo(0, 0); root.style.minHeight = ""; again(); }); };
+  addEventListener("resize", again); addEventListener("pageshow", again); v?.addEventListener("scroll", () => setTimeout(level, 60)); addEventListener("scroll", () => setTimeout(level, 60), { passive: true });
+  for (const k of ["touchend", "touchcancel", "focusout"]) document.addEventListener(k, () => setTimeout(level, 80), { passive: true });
+  document.addEventListener("visibilitychange", () => setTimeout(nudge, 150)); setInterval(level, 1000);
 }
 // pulling a sheet down closes it, unless what is in it can still be scrolled up
 {
