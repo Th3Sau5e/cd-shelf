@@ -250,7 +250,7 @@ async function paintSpines() {
   }
 }
 // what the lists are sorted by. Only CDs you own have stars, so the wishlist does not offer that; it comes back on the collection
-let sorted = "new"; const byStars = $("#sort [value=stars]");
+let sorted = "new"; try { const s = localStorage.getItem("cd-shelf-sort"); if (["artist", "title", "stars"].includes(s)) sorted = s; } catch {} const byStars = $("#sort [value=stars]");
 function order() {
   const s = $("#sort"); if (tab === "want") byStars.remove(); else if (!byStars.isConnected) s.append(byStars);
   return s.value = tab === "want" && sorted === "stars" ? "new" : sorted;
@@ -352,7 +352,7 @@ function refresh() {
   const end = go => { touching = false; const enough = go && from !== null && far >= PULL; from = null; far = 0; p.classList.remove("held", "ready"); if (tab === "for" && ready) enough ? refresh() : spin(); };
   box.addEventListener("touchend", e => { if (!e.touches.length) end(true); }); box.addEventListener("touchcancel", () => end(false));
 }
-$("#kinds").onclick = e => { const b = e.target.closest("button"); if (!b || b.dataset.kind === kind) return; kind = b.dataset.kind; spinUntil = 0; $("#scroll").scrollTop = 0; draw(); if (ready) { covers(); findMore(); } };
+$("#kinds").onclick = e => { const b = e.target.closest("button"); if (!b || b.dataset.kind === kind) return; keepPlace(); kind = b.dataset.kind; spinUntil = 0; draw(); toPlace(); if (ready) { covers(); findMore(); } };
 $("#picks").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "again") return refresh();
@@ -440,7 +440,7 @@ addEventListener("pointerdown", () => { delete document.documentElement.dataset.
 // ---------- sheets ----------
 let opener = null;
 function open(html, fit) {
-  quiet();
+  quiet(); hopped();
   // a sheet pops up from the bottom, once everything in it is set; the page of a CD does this together with its case
   if ($("#shade").hidden) { opener = document.activeElement; if (sheet?.kind !== "cd" && !still()) queueMicrotask(() => { $("#sheet").animate([{ transform: "translateY(100%)" }, { transform: "none" }], RISE); $("#shade").animate([clear, {}], { duration: 300 }); }); }
   $("#sheet").className = fit ? "fit" : ""; $("#sheet").removeAttribute("style"); $("#sheet").innerHTML = html;
@@ -450,7 +450,7 @@ const RISE = { duration: 420, easing: "cubic-bezier(.2,.85,.25,1)" };
 // leaving a sheet: it goes back down, from where the finger let go of it
 const leave = () => sheet?.kind === "closing" ? undefined : sheet?.leave ? sheet.leave() : sink();
 function sink(y = 0) {
-  const box = $("#sheet"), shade = $("#shade"), me = { kind: "closing" }; sheet?.stop?.(); sheet = me; landed();
+  const box = $("#sheet"), shade = $("#shade"), me = { kind: "closing" }, listened = sheet?.kind === "playing"; sheet?.stop?.(); sheet = me; landed(); if (listened) hop(box.querySelector(".turn .disc"), $("#playing .disc"));
   if (still()) { box.style.transform = shade.style.background = ""; return close(); }
   const h = box.offsetHeight, o = { duration: Math.max(130, 260 * (1 - y / h)), easing: "ease-in", fill: "forwards" };
   const all = [box.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${h}px)` }], o), shade.animate([{}, clear], o)]; shade.style.pointerEvents = "none";
@@ -501,7 +501,7 @@ function bindSeg(after) {
   $("#sheet").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { sheet.status = b.dataset.st; $("#sheet").querySelectorAll("[data-st]").forEach(x => x.setAttribute("aria-pressed", x === b)); after?.(); });
 }
 // goes to the list a CD was just put on, without a search that could hide it
-const showList = to => { tab = to; noFilters(); visit = null; $("#find").value = ""; };
+const showList = to => { if (to !== tab) { keepPlace(); $("#scroll").scrollTop = 0; } tab = to; noFilters(); visit = null; $("#find").value = ""; };
 const goal = () => tab === "own" ? "own" : "want";
 function addSheet(q = "", status = goal()) {
   sheet = { kind: "add", status, q };
@@ -739,7 +739,7 @@ function detail(cd, chosen, from) {
     }).catch(() => { if (note.isConnected) note.textContent = "No song list was found for this album."; });
   }
   if (cd.sample) return;
-  $("#move").onclick = () => { if (!own) { $("#find").value = ""; noFilters(); openTab("own"); } go({ ...newest(cd), status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
+  $("#move").onclick = () => { if (!own) { $("#find").value = ""; noFilters(); openTab("own", 0, { top: true }); } go({ ...newest(cd), status: own ? "want" : "own", added: Date.now() }, own ? "Moved to your wishlist" : "Moved to your collection"); };
   $("#gone").onclick = async () => { const was = newest(cd); close(); try { await drop(cd); toast(`Removed ${cd.title}`, () => put(was).catch(() => {})); } catch {} };
   const swap = (input, use, text) => $(input).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const p = use(await photo(f)); go({ ...newest(cd), ...p }, text); } catch (x) { toast(x.friendly || "That photo did not save. Please try again."); } };
   const look = $("#lookup"); if (look) look.onclick = async () => {
@@ -1009,6 +1009,30 @@ function progress(cd) {
   return { all, k, words: (on.run ? "" : "Paused, ") + (all ? `${Math.min(gone, Math.round(all / 6e4))} of ${Math.round(all / 6e4)} min` : `${gone} min`) };
 }
 const write = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+// The disc turns like in a CD player: it takes a moment to get up to speed, and runs out slowly. All discs on screen turn as one.
+const platter = (() => {
+  const ROUND = 4000; let speed = 0, goal = 0, from = 0, since = 0, next = 0, live = new Map(), last = 0;
+  const each = f => { for (const [el, a] of live) if (el.isConnected) f(a); else { last = a.currentTime || last; a.cancel(); live.delete(el); } };
+  const set = v => { speed = v; each(a => { if (v) { a.playbackRate = v; if (a.playState !== "running") a.play(); } else a.pause(); }); };
+  const step = now => {
+    next = 0; const k = Math.min(1, Math.max(0, now - since) / (goal ? 900 : 1300)), e = 1 - (1 - k) ** 2;
+    set(k === 1 ? goal : Math.max(.01, from + (goal - from) * e)); if (k < 1) next = requestAnimationFrame(step);
+  };
+  const add = box => {
+    const el = box && box.querySelector(".disc .art"); if (!el || live.has(el) || still()) return;
+    let t = last; each(a => { t = a.currentTime || t; });
+    const a = el.animate([{ transform: "rotate(0)" }, { transform: "rotate(1turn)" }], { duration: ROUND, iterations: Infinity }); a.currentTime = t; if (speed) a.playbackRate = speed; else a.pause(); live.set(el, a);
+  };
+  return { add, turn: (run, boxes) => { each(() => {}); boxes.forEach(add); const to = run ? 1 : 0; if (to === goal) return; goal = to; from = speed; since = performance.now(); if (!next) next = requestAnimationFrame(step); } };
+})();
+// the disc shrinks into the listening bar, or grows out of it; both places stay empty until it is there
+let hops = 0; const hopped = () => { hops++; document.querySelectorAll(".hop").forEach(x => x.remove()); document.querySelectorAll(".hopping").forEach(x => x.classList.remove("hopping")); };
+function hop(a, b) {
+  hopped(); const cd = onNow(), p = a?.getBoundingClientRect(), q = b?.getBoundingClientRect(); if (!cd || still() || !p?.width || !q?.width) return;
+  const big = Math.max(p.width, q.width), me = hops, el = document.createElement("span"); el.className = "hop"; el.setAttribute("aria-hidden", "true"); el.style.width = el.style.height = big + "px"; el.innerHTML = discOf(cd); $("#app").append(el); platter.add(el);
+  a.classList.add("hopping"); b.classList.add("hopping"); const at = r => `translate(${r.left}px,${r.top}px) scale(${r.width / big})`, down = q.width < p.width;
+  el.animate([{ transform: at(p) }, { transform: at(q) }], { duration: down ? 440 : 480, easing: "cubic-bezier(.35,.75,.25,1)", fill: "forwards" }).finished.then(() => { if (me !== hops) return; hopped(); if (down && b.isConnected) b.parentElement.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)", offset: .4 }, { transform: "none" }], { duration: 240, easing: "ease-out" }); }).catch(() => {});
+}
 function showPlaying() {
   const bar = $("#playing"), cd = onNow(), view = sheet?.kind === "playing" && $("#sheet .listen"); if (!ready) return;
   lock.sync(); bar.hidden = !cd; if (!cd) { bar.innerHTML = ""; delete bar.dataset.of; return; }
@@ -1018,7 +1042,7 @@ function showPlaying() {
   if (on.run ? !p.all && ran() > 108e5 : Date.now() - (on.seen || on.at) > DAY / 2) { keepOn(null); if (view) leave(); return; }
   if (bar.dataset.of !== of) {
     bar.dataset.of = of; bar.innerHTML = `<button class="open"><span class="mini" aria-hidden="true">${discOf(cd)}</span><span><b></b><small></small></span></button>${song ? `<button class="key" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="key" data-key="pause"></button>${song ? `<button class="key" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="key" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button><div class="far" aria-hidden="true"><i></i></div>`;
-    bar.querySelector(".open").onclick = () => nowPlaying(onNow()); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = stopOn; if (song) { bar.querySelector("[data-key=next]").onclick = () => skip(1); bar.querySelector("[data-key=back]").onclick = () => skip(-1); }
+    bar.querySelector(".open").onclick = () => nowPlaying(onNow(), true); bar.querySelector("[data-key=pause]").onclick = pauseOn; bar.querySelector("[data-key=stop]").onclick = stopOn; if (song) { bar.querySelector("[data-key=next]").onclick = () => skip(1); bar.querySelector("[data-key=back]").onclick = () => skip(-1); }
   }
   const label = `Now playing: ${song ? song.title + ", from " : ""}${cd.title} by ${cd.artist}. Open`, o = bar.querySelector(".open"); if (o.getAttribute("aria-label") !== label) o.setAttribute("aria-label", label);
   write(bar.querySelector("b"), song ? song.title : cd.title); write(bar.querySelector("small"), song ? `${on.run ? "" : "Paused, "}${mmss(ran() - song.at)} / ${mmss(song.end - song.at)}, ${cd.title}` : `${cd.artist}, ${on.run ? p.words : p.words.toLowerCase()}`);
@@ -1027,6 +1051,7 @@ function showPlaying() {
     if (b.dataset.is !== k) { b.dataset.is = k; b.innerHTML = keyIcon(k); b.setAttribute("aria-label", on.run ? "Pause" : "Resume"); }
     far.hidden = !p.all || box === view; far.firstElementChild.style.transform = `scaleX(${p.k.toFixed(4)})`;
   }
+  platter.turn(!!on.run, [bar, view]);
   if (!view) return;
   write($("#gone"), song ? `Song ${song.n + 1} of ${song.of}, ${p.words.toLowerCase()}` : p.words); write($("#song"), song ? song.title : ""); const sl = view.querySelector(".slide-song"); if (!song || !sl) return;
   const t = ran() - song.at, long = song.end - song.at, k = Math.min(1, t / long); write($("#t-now"), mmss(t)); write($("#t-all"), mmss(long));
@@ -1140,7 +1165,7 @@ const lock = (() => {
   return { can, wanted, sync, live: () => set, choose: v => { try { localStorage.setItem("cd-shelf-lock", v ? "on" : "off"); } catch { return false; } sync(); return true; } };
 })();
 document.addEventListener("visibilitychange", () => { if (on && !document.hidden) showPlaying(); });
-function nowPlaying(cd) {
+function nowPlaying(cd, grow) {
   const was = newest(cd), last = played(was).at(-1); let saved = Promise.resolve();
   if (on?.id !== was.id) {
     const again = last && Date.now() - last < 30 * 6e4, at = again ? last : Date.now(); on = { id: was.id, at, run: Date.now(), ran: 0 };   // begun again within half an hour: still the same listen
@@ -1150,7 +1175,8 @@ function nowPlaying(cd) {
   open(bar("Now playing") + `<div class="body listen"><div class="turn">${discOf(was)}</div><div><b>${esc(cd.title)}</b><p class="by">${esc(cd.artist)}</p></div><p class="song" id="song"></p>${songNow(was) ? `<div class="track-time"><div class="slide-song" role="slider" tabindex="0" aria-label="Place in the song" aria-valuemin="0"><u></u><i></i><em></em></div><span id="t-now"></span><span id="t-all"></span></div><div class="slide-album" role="slider" tabindex="0" aria-label="Song on the album" aria-valuemin="1" aria-valuemax="${songNow(was).of}">${discsOf(was).flat().map(x => `<s style="flex-grow:${x[1]}"><i></i></s>`).join("")}</div>` : ""}<div class="far" aria-hidden="true" hidden><i></i></div><p class="tip" id="gone"></p><div class="keys">${songNow(was) ? `<button class="alt" data-key="back" aria-label="Song before">${keyIcon("back")}</button>` : ""}<button class="alt" data-key="pause"></button>${songNow(was) ? `<button class="alt" data-key="next" aria-label="Next song">${keyIcon("next")}</button>` : ""}<button class="alt" data-key="stop" aria-label="Stop listening">${keyIcon("stop")}</button></div><p class="tip" role="status" id="since">Playing since ${clock(at)}</p><button class="link" id="nolog">Don't count this one</button></div>`);
   booklet(was); $("#sheet").classList.add("full"); $("#sheet [data-close]").focus({ preventScroll: true }); keepOn(on); sliders(was);
   $("#sheet [data-key=pause]").onclick = pauseOn; $("#sheet [data-key=stop]").onclick = stopOn; for (const [k, way] of [["next", 1], ["back", -1]]) { const b = $(`#sheet [data-key=${k}]`); if (b) b.onclick = () => skip(way); }
-  if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+  if (grow) hop($("#playing .disc"), $("#sheet .turn .disc"));   // out of the bar
+  else if (!still()) { $("#sheet .turn").animate([{ transform: "scale(.5) rotate(-160deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); $("#sheet .paper").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
   saved.then(() => { if (sheet === me) $("#since").textContent = `Playing since ${clock(at)}. Played ${times(played(newest(cd)).length)} so far.`; }).catch(() => { if (on?.at === at) keepOn(null); if (sheet === me) leave(); });
   $("#nolog").onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await saved; await forget(cd, at); keepOn(null); if (sheet === me) leave(); toast("This one is not in your diary"); } catch { b.disabled = false; } };
 }
@@ -1361,7 +1387,7 @@ function holdMenu(b) {
     try {
       if (what === "gone") { await drop(was); toast(`Removed ${cd.title}`, back); }
       else if (what === "top") { const top = !was.top; await put({ ...was, top }); toast(top ? `${cd.title} is marked as most wanted` : `${cd.title} is no longer most wanted`, back); }
-      else { if (what === "own") { $("#find").value = ""; noFilters(); openTab("own"); } await put({ ...was, status: what, added: Date.now() }); toast(what === "own" ? "Moved to your collection" : "Moved to your wishlist", back); }
+      else { if (what === "own") { $("#find").value = ""; noFilters(); openTab("own", 0, { top: true }); } await put({ ...was, status: what, added: Date.now() }); toast(what === "own" ? "Moved to your collection" : "Moved to your wishlist", back); }
     } catch {}   // put and drop have said so already
   };
 }
@@ -1400,15 +1426,21 @@ $("#grid").onclick = async e => {
   await wait(170); if (b.isConnected && $("#shade").hidden) detail(cd); out.cancel(); delete b.dataset.out;
 };
 $("#grid").addEventListener("touchstart", e => { if (e.target.closest(".flow")) e.stopPropagation(); }, { passive: true });   // sideways goes through the covers here, not the tabs
-$("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = e => { sorted = e.target.value; $("#scroll").scrollTop = 0; draw(); };
-function openTab(to, side = 0) {
-  tab = to; spinUntil = 0; if (visit !== null) { visit = null; $("#find").value = ""; } $("#scroll").scrollTop = 0; draw(); if (tab === "for" && ready) { covers(); findMore(); }
+$("#find").oninput = () => { visit = null; draw(); }; $("#sort").onchange = e => { sorted = e.target.value; try { localStorage.setItem("cd-shelf-sort", sorted); } catch {} $("#scroll").scrollTop = 0; draw(); };
+// Each tab keeps its place while the app is open. "top" is for a CD that just arrived, which would otherwise be out of sight.
+const places = {}, spot = () => tab === "for" ? kind : tab;
+function keepPlace() { places[spot()] = $("#scroll").scrollTop; }
+function toPlace() { $("#scroll").scrollTop = places[spot()] || 0; }
+const toTop = () => { const b = $("#scroll"); if (b.classList.contains("piled")) deck.go(0, !still()); b.scrollTo({ top: 0, behavior: still() ? "instant" : "smooth" }); };
+$("#scroll").addEventListener("scroll", () => { const b = $("#scroll"), far = b.scrollTop > b.clientHeight * .6; $("#up").classList.toggle("on", far); $("#up").tabIndex = far ? 0 : -1; }, { passive: true }); $("#up").onclick = toTop;
+function openTab(to, side = 0, { k = kind, top } = {}) {
+  keepPlace(); tab = to; kind = k; spinUntil = 0; if (visit !== null) { visit = null; $("#find").value = ""; if (!top) places.own = 0; } if (top) places[spot()] = 0; draw(); toPlace(); if (tab === "for" && ready) { covers(); findMore(); }
   slideIn($("#scroll"), side);
 }
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => openTab(b.dataset.tab));
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => b.dataset.tab === tab ? toTop() : openTab(b.dataset.tab));
 // swiping goes through the bar at the bottom in order, and through both tabs of For you on the way
 const ALONG = [["own"], ["want"], ["for", "gap"], ["for", "new"]];
-swiping($("#scroll"), () => $("#scroll"), d => ALONG[ALONG.findIndex(([t, k]) => t === tab && (!k || k === kind)) + d], ([t, k], side) => { if (k) kind = k; openTab(t, side); });
+swiping($("#scroll"), () => $("#scroll"), d => ALONG[ALONG.findIndex(([t, k]) => t === tab && (!k || k === kind)) + d], ([t, k], side) => openTab(t, side, { k }));
 document.addEventListener("visibilitychange", () => { if (ready && onPicks()) { covers(); findMore(); } });
 $("#shade").onclick = e => { if (e.target.id === "shade") leave(); };
 addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() : !$("#shade").hidden && leave(); });
