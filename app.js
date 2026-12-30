@@ -39,12 +39,13 @@ let CATALOG = [], SUGGEST = [];   // both come from a backup file
 let items = [], ready = false, sheet = null, tab = "own", toastTimer;
 async function put(cd) {
   const old = items, was = items.find(x => x.id === cd.id)?.status;
-  if (cd.status !== "no" && was !== cd.status) arrived.set(cd.id, was === "want" && cd.status === "own");
-  items = [...items.filter(x => x.id !== cd.id), cd]; draw();
+  const undone = !was && Date.now() - (removed.get(cd.id) || 0) < 2e4; removed.delete(cd.id);   // Undo right after removing it
+  if (cd.status !== "no" && was !== cd.status && !undone) arrived.set(cd.id, was === "want" && cd.status === "own");
+  const now = () => { items = [...items.filter(x => x.id !== cd.id), cd]; draw(); }; undone ? reshelve(cd.id, now, true) : now();
   try { await store.put(cd); } catch (e) { items = old; arrived.delete(cd.id); draw(); toast("That did not save. Please try again."); throw e; }
 }
 async function drop(cd) {
-  const old = items; items = items.filter(x => x.id !== cd.id); draw();
+  const old = items; removed.set(cd.id, Date.now()); reshelve(cd.id, () => { items = items.filter(x => x.id !== cd.id); draw(); });
   try { await store.remove(cd.id); } catch (e) { items = old; draw(); toast("That was not removed. Please try again."); throw e; }
 }
 // pictures are stored as text; the page shows them as blobs so that they are not copied into every list
@@ -154,6 +155,27 @@ function swiping(area, page, beside, go) {
 const slideIn = (el, side) => { if (side && !still()) el.animate([{ transform: `translateX(${side * 70}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }); };
 
 // ---------- little animations ----------
+const removed = new Map();   // when a CD was taken off the shelf, to know an Undo from a new CD
+// A CD leaves the shelf, or comes back: it shrinks away or pops in, and the others glide to their new places.
+// "change" draws the new shelf at once; only the pictures are still on their way, so nothing has to wait for them.
+function reshelve(id, change, back) {
+  if (still() || tab === "for" || !$("#shade").hidden || document.hidden) return change();
+  const grid = $("#grid"), cards = () => [...grid.querySelectorAll(".cd[data-i]")].map(el => [shown[el.dataset.i]?.id, el]), seen = r => r.width && r.bottom > -60 && r.top < innerHeight + 60;
+  const before = new Map(cards().map(([k, el]) => [k, el.getBoundingClientRect()])), mine = !back && cards().find(([k]) => k === id)?.[1], r = mine && before.get(id), ghost = r && seen(r) && !mine.hidden && mine.cloneNode(true);
+  change(); const piled = $("#scroll").classList.contains("piled"), all = cards(), it = all.find(([k]) => k === id)?.[1];
+  if (ghost) {
+    ghost.classList.add("gone"); ghost.classList.remove("held", "front", "press"); ghost.removeAttribute("data-i"); ghost.setAttribute("aria-hidden", "true"); ghost.tabIndex = -1;
+    ghost.style.cssText += `;left:0;top:0;transform:none;width:${r.width}px;height:${r.height}px`; grid.append(ghost); const at = ghost.getBoundingClientRect(); ghost.style.left = r.left - at.left + "px"; ghost.style.top = r.top - at.top + "px";
+    ghost.animate([{ scale: "1", rotate: "0deg", opacity: 1 }, { scale: "1.06", rotate: "-2deg", opacity: 1, offset: .25 }, { scale: ".15", rotate: "14deg", opacity: 0 }], { duration: 340, easing: "ease-in", fill: "forwards" }).finished.then(() => ghost.remove()).catch(() => {});
+  }
+  if (back && it) {
+    piled ? deck.go(+it.dataset.i) : it.scrollIntoView({ block: "nearest" });
+    it.animate([{ scale: "0", rotate: "-10deg", opacity: 0 }, { scale: "1.1", rotate: "2deg", opacity: 1, offset: .6 }, { scale: ".97", offset: .8 }, { scale: "1", rotate: "0deg", opacity: 1 }], { duration: 420, delay: 140, easing: "ease-out", fill: "backwards" });
+  }
+  if (piled) { const f = !back && grid.querySelector(".cd.front"); if (ghost && f) f.animate([{ scale: ".88", opacity: .4 }, { scale: "1", opacity: 1 }], { duration: 320, delay: 120, easing: "ease-out", fill: "backwards" }); return; }
+  const moves = all.map(([k, el]) => [el, before.get(k), k !== id && el.getBoundingClientRect()]).filter(([, a, b]) => a && b && (seen(a) || seen(b)) && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1));
+  for (const [el, a, b] of moves) el.animate([{ translate: `${a.left - b.left}px ${a.top - b.top}px` }, { translate: "0 0" }], { duration: 380, delay: back ? 0 : 130, easing: "cubic-bezier(.3,.8,.3,1)", fill: "backwards" });
+}
 const arrived = new Map();   // CDs just put on a list, waiting to drop into their spot; true for one that was on the wishlist
 let landing;
 // plays once the shelf can be seen, so after the sheet is closed or the right tab is opened
@@ -1447,7 +1469,7 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() 
 
 $("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
-draw(); connect();
+draw(); connect(); setTimeout(() => $("#hello")?.remove(), 1500);
 try { if (sessionStorage.getItem("cd-shelf-new")) { sessionStorage.removeItem("cd-shelf-new"); toast(`Updated to version ${VERSION}`); } } catch {}
 
 // ---------- opening offline, and updates ----------
