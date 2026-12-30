@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.31", "2026-12-30", "Covers glide to their new places when you sort, filter or change how your CDs are shown", "The song name slides along when the song changes, and the listening bar rises and drops away", "When an album has finished, its disc slows down and goes back into its case", "A new theme spreads out from where you tapped, and the highlight glides between the tabs"],
   ["1.30", "2026-12-30", "A CD you remove shrinks away and the others close the gap. With Undo it pops back in", "A CD spins in when you open the app"],
   ["1.29", "2026-12-30", "Your sorting stays when you open the app again", "Each tab stays where you left it, with an up arrow to go back to the top", "The disc moves between the player and the listening bar, slows down when you pause and speeds up when you play"],
   ["1.28", "2026-12-29", "Find the CD of a song that is playing, with your iPhone's Shazam: the microphone at the top"],
