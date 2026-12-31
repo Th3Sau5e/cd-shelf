@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.32.1", "2026-12-31", "The CD that opens the app looks like a real one, in the colors of your theme, and stays a second longer. A tap skips it"],
   ["1.32", "2026-12-30", "Search your CDs by the name of a song", "Tap a song on the page of a CD you own to start listening there, and tap and hold a cover to listen right away", "Sorted by artist, each artist's CDs go from oldest to newest", "The play button changes shape, the number of CDs rolls, and new covers fade in", "Fixed: a genre in Stats could open CDs of similar genres too"],
   ["1.31.1", "2026-12-30", "Fixed: the app could get stuck too high, with the top buttons out of sight"],
   ["1.31", "2026-12-30", "Covers glide to their new places when you sort, filter or change how your CDs are shown", "The song name slides along when the song changes, and the listening bar rises and drops away", "When an album has finished, its disc slows down and goes back into its case", "A new theme spreads out from where you tapped, and the highlight glides between the tabs"],

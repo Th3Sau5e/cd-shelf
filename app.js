@@ -54,7 +54,7 @@ const picture = d => { if (!d) return d; if (!blobs.has(d)) { const [head, body]
 async function connect() {
   try {
     const [cds, albums, sug] = await Promise.all([store.list(), store.extra("albums"), store.extra("suggestions")]);
-    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; await finder.load(sug); ready = true; draw(); if (ear.waiting() && !sheet) songSheet();   // the phone may have closed the app while Shazam was listening
+    CATALOG = albums.map(a => ({ ...a, img: picture(a.img), disc: picture(a.disc) })); SUGGEST = sug; items = cds; await finder.load(sug); ready = true; draw(); if (ear.waiting() && !sheet) { $("#hello")?.remove(); songSheet(); }   // the phone may have closed the app while Shazam was listening
   } catch { $("#note").textContent = "Your CDs could not be opened. Close the app and open it again."; $("#note").hidden = false; }
 }
 // ---------- backup ----------
@@ -1583,7 +1583,7 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("#hold") ? letGo() 
 
 $("#gear").onclick = settingsSheet;
 document.addEventListener("error", e => { const see = e.target.closest?.("#picks [data-see]"); if (see) see.innerHTML = art({ ...picked[see.dataset.see], cover: "" }); else if (e.target.dataset?.other) { e.target.src = e.target.dataset.other; delete e.target.dataset.other; } else if (e.target.closest?.("#web, #hit")) e.target.remove(); }, true);   // no cover online: leave the plain square
-draw(); connect(); setTimeout(() => $("#hello")?.remove(), 1500);
+draw(); connect(); if ($("#hello")) { const h = $("#hello"), gone = () => h.remove(); h.addEventListener("animationend", e => { if (e.target === h) gone(); }); h.onclick = () => { h.classList.add("skip"); setTimeout(gone, 170); }; setTimeout(gone, 3500); }
 try { if (sessionStorage.getItem("cd-shelf-new")) { sessionStorage.removeItem("cd-shelf-new"); toast(`Updated to version ${VERSION}`); } } catch {}
 
 // ---------- opening offline, and updates ----------
