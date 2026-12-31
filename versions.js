@@ -1,6 +1,7 @@
 // Every version of the app, newest first: its number, the day it came out, and what changed. Settings shows this list.
 // Add an entry for each version that goes online: a new feature raises the middle number, small fixes the last one.
 const VERSIONS = [
+  ["1.33", "2026-12-31", "The name CD Shelf fades in above the disc when the app opens, in the colors of your theme"],
   ["1.32.3", "2026-12-31", "The hidden part in Settings now has a small Dev button"],
   ["1.32.2", "2026-12-31", "A small hidden part in Settings for trying things out"],
   ["1.32.1", "2026-12-31", "The CD that opens the app looks like a real one, in the colors of your theme, and stays a second longer. A tap skips it"],
